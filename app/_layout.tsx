@@ -21,6 +21,16 @@ export default function RootLayout() {
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="SplashScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="WelcomeScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="LoginScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="RegisterScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="HomeScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="SearchResultsScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="ContactRequestScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="ProfileScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="HistoryScreen" options={{ headerShown: false }} />
+        <Stack.Screen name="ForgotPasswordModal" options={{ headerShown: false }} />
         <Stack.Screen name="+not-found" />
       </Stack>
       <StatusBar style="auto" />

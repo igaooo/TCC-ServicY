@@ -1,0 +1,410 @@
+// app/RequestContactScreen.tsx
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    Alert,
+    Animated,
+    Image,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+
+export default function RequestContactScreen() {
+  const router = useRouter();
+  const [mensagem, setMensagem] = useState('');
+  const [enviando, setEnviando] = useState(false);
+
+  // Animações
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const cardScaleAnim = useRef(new Animated.Value(0.9)).current;
+  const buttonScaleAnim = useRef(new Animated.Value(1)).current;
+  const inputFocusAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Animação de entrada
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(cardScaleAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fadeAnim, slideAnim, cardScaleAnim]);
+
+  const enviarSolicitacao = async () => {
+    if (!mensagem.trim()) {
+      Alert.alert('Erro', 'Por favor, digite uma mensagem antes de enviar.');
+      return;
+    }
+
+    // Animação do botão
+    Animated.sequence([
+      Animated.timing(buttonScaleAnim, {
+        toValue: 0.95,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(buttonScaleAnim, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    setEnviando(true);
+    
+    // Simula o envio da solicitação
+    setTimeout(() => {
+      setEnviando(false);
+      Alert.alert(
+        'Solicitação Enviada!', 
+        'Sua solicitação foi enviada com sucesso. O profissional entrará em contato em breve.',
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
+    }, 2000);
+  };
+
+  const handleInputFocus = () => {
+    Animated.timing(inputFocusAnim, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handleInputBlur = () => {
+    Animated.timing(inputFocusAnim, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <LinearGradient
+        colors={['#D97904', '#ff8c42']}
+        style={styles.header}
+      >
+        <TouchableOpacity onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={24} color="#fff" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Solicitar Contato</Text>
+      </LinearGradient>
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <Animated.View
+          style={[
+            styles.contentContainer,
+            {
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
+            }
+          ]}
+        >
+          {/* Card do profissional */}
+          <Animated.View 
+            style={[
+              styles.card,
+              { transform: [{ scale: cardScaleAnim }] }
+            ]}
+          >
+            <Image
+              source={require('../assets/pintor.jpg')}
+              style={styles.image}
+            />
+            <View style={styles.professionalInfo}>
+              <Text style={styles.nome}>Cléber Almeida</Text>
+              <Text style={styles.profissao}>Pintor</Text>
+              <View style={styles.ratingContainer}>
+                <Text style={styles.estrelas}>⭐⭐⭐⭐</Text>
+                <Text style={styles.ratingText}>4.2</Text>
+              </View>
+            </View>
+          </Animated.View>
+
+          {/* Avaliações */}
+          <View style={styles.ratingsSection}>
+            <Text style={styles.sectionTitle}>Avaliações</Text>
+            <View style={styles.ratingsCard}>
+              <View style={styles.ratingRow}>
+                <Text style={styles.ratingLabel}>Qualidade do serviço</Text>
+                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
+              </View>
+              <View style={styles.ratingRow}>
+                <Text style={styles.ratingLabel}>Preço</Text>
+                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
+              </View>
+              <View style={styles.ratingRow}>
+                <Text style={styles.ratingLabel}>Pontualidade</Text>
+                <Text style={styles.stars}>⭐⭐⭐⭐⭐</Text>
+              </View>
+              <View style={styles.ratingRow}>
+                <Text style={styles.ratingLabel}>Trato Pessoal</Text>
+                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Campo de mensagem */}
+          <View style={styles.messageSection}>
+            <Text style={styles.sectionTitle}>Sua Mensagem</Text>
+            <Animated.View
+              style={[
+                styles.inputContainer,
+                {
+                  borderColor: inputFocusAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['#e9ecef', '#D97904'],
+                  }),
+                  shadowOpacity: inputFocusAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.05, 0.15],
+                  }),
+                }
+              ]}
+            >
+              <TextInput
+                placeholder="Digite sua mensagem..."
+                style={styles.input}
+                multiline
+                numberOfLines={4}
+                value={mensagem}
+                onChangeText={setMensagem}
+                onFocus={handleInputFocus}
+                onBlur={handleInputBlur}
+                placeholderTextColor="#999"
+              />
+            </Animated.View>
+          </View>
+
+          {/* Botões */}
+          <Animated.View style={{ transform: [{ scale: buttonScaleAnim }] }}>
+            <TouchableOpacity 
+              style={[styles.botaoPrincipal, enviando && styles.botaoDesabilitado]} 
+              onPress={enviarSolicitacao}
+              disabled={enviando}
+            >
+              <Text style={styles.botaoTexto}>
+                {enviando ? 'Enviando...' : 'Solicitar Contato'}
+              </Text>
+            </TouchableOpacity>
+          </Animated.View>
+
+          <Text style={styles.ouTexto}>OU</Text>
+
+          <TouchableOpacity
+            style={styles.botaoSecundario}
+            onPress={() => router.push('/HomeScreen')}
+          >
+            <Text style={styles.botaoTextoSecundario}>Contratar Outro Profissional</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { 
+    flex: 1, 
+    backgroundColor: '#f8f9fa' 
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 60,
+    paddingHorizontal: 20,
+    paddingBottom: 15,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    marginLeft: 12,
+    color: '#fff',
+  },
+  scrollContent: { 
+    padding: 20,
+    paddingBottom: 40,
+  },
+  contentContainer: {
+    flex: 1,
+  },
+  card: {
+    flexDirection: 'row',
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 25,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  image: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 3,
+    borderColor: '#D97904',
+  },
+  professionalInfo: {
+    marginLeft: 15,
+    flex: 1,
+  },
+  nome: {
+    fontWeight: 'bold',
+    fontSize: 18,
+    color: '#333',
+    marginBottom: 4,
+  },
+  profissao: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 8,
+  },
+  ratingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  estrelas: {
+    fontSize: 16,
+    color: '#FFD700',
+    marginRight: 8,
+  },
+  ratingText: {
+    fontSize: 14,
+    color: '#666',
+    fontWeight: '600',
+  },
+  ratingsSection: {
+    marginBottom: 25,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 15,
+  },
+  ratingsCard: {
+    backgroundColor: '#fff',
+    borderRadius: 15,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  ratingLabel: {
+    fontSize: 14,
+    color: '#333',
+    fontWeight: '500',
+  },
+  stars: {
+    fontSize: 16,
+    color: '#FFD700',
+  },
+  messageSection: {
+    marginBottom: 25,
+  },
+  inputContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 15,
+    borderWidth: 2,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  input: {
+    height: 120,
+    padding: 16,
+    textAlignVertical: 'top',
+    fontSize: 16,
+    color: '#333',
+  },
+  botaoPrincipal: {
+    backgroundColor: '#D97904',
+    paddingVertical: 18,
+    borderRadius: 15,
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#D97904',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  botaoTexto: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  ouTexto: {
+    textAlign: 'center',
+    marginVertical: 20,
+    color: '#999',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  botaoSecundario: {
+    borderColor: '#D97904',
+    borderWidth: 2,
+    paddingVertical: 18,
+    borderRadius: 15,
+    alignItems: 'center',
+    backgroundColor: '#fff',
+  },
+  botaoTextoSecundario: {
+    color: '#D97904',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  botaoDesabilitado: {
+    backgroundColor: '#ccc',
+    shadowColor: '#ccc',
+  },
+});
