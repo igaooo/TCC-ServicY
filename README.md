@@ -1,50 +1,171 @@
-n# Welcome to your Expo app 👋
+# 🛠️ ServicY
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**ServicY** é um aplicativo mobile desenvolvido em React Native com Expo que conecta usuários a prestadores de serviços locais. O projeto foi desenvolvido como Trabalho de Conclusão de Curso (TCC) e oferece uma plataforma intuitiva para encontrar e contratar serviços diversos.
 
-## Get started
+## 📱 Sobre o Projeto
 
-1. Install dependencies
+O ServicY é uma aplicação mobile que facilita a conexão entre pessoas que precisam de serviços e profissionais qualificados. Com uma interface moderna e intuitiva, o app permite que usuários encontrem prestadores de serviços próximos, visualizem perfis detalhados e façam solicitações de serviços de forma rápida e segura.
 
-   ```bash
-   npm install
-   ```
+## ✨ Funcionalidades
 
-2. Start the app
+### 🔐 Autenticação
 
-   ```bash
-   npx expo start
-   ```
+- **Login** com email e senha
+- **Registro** de novos usuários
+- **Recuperação de senha**
+- **Perfil de usuário** personalizável
 
-In the output, you'll find options to open the app in a
+### 🏠 Tela Principal
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **Navegação por abas** intuitiva
+- **Exploração** de serviços disponíveis
+- **Busca** por categorias de serviços
+- **Resultados** de busca organizados
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+### 👤 Perfil e Histórico
 
-## Get a fresh project
+- **Perfil do usuário** com informações pessoais
+- **Histórico** de serviços contratados
+- **Solicitações de contato** com prestadores
 
-When you're ready, run:
+### 🔍 Busca e Descoberta
+
+- **Pesquisa** por serviços específicos
+- **Filtros** por localização e categoria
+- **Resultados** detalhados com perfis dos prestadores
+
+## 🛠️ Tecnologias Utilizadas
+
+### Frontend
+
+- **React Native** 0.79.4
+- **Expo** ~53.0.12
+- **TypeScript** ~5.8.3
+- **Expo Router** ~5.1.0 (navegação)
+
+### UI/UX
+
+- **React Navigation** (navegação entre telas)
+- **Expo Linear Gradient** (gradientes visuais)
+- **Expo Image** (otimização de imagens)
+- **Expo Haptics** (feedback tátil)
+- **React Native Reanimated** (animações)
+
+### Funcionalidades
+
+- **Expo Image Picker** (seleção de imagens)
+- **Expo Web Browser** (navegação web)
+- **React Native WebView** (visualização web)
+- **Expo Blur** (efeitos de desfoque)
+
+## 🚀 Como Executar o Projeto
+
+### Pré-requisitos
+
+- **Node.js** (versão 18 ou superior)
+- **npm** ou **yarn**
+- **Expo CLI** (`npm install -g @expo/cli`)
+- **Expo Go** (app para testar no dispositivo)
+
+### Instalação
+
+1. **Clone o repositório:**
 
 ```bash
-npm run reset-project
+git clone https://github.com/igaooo/TCC-ServicY.git
+cd TCC-ServicY
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+2. **Instale as dependências:**
 
-## Learn more
+```bash
+npm install
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+3. **Execute o projeto:**
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+# Modo desenvolvimento
+npm start
 
-## Join the community
+# Para web
+npm run start:web
 
-Join our community of developers creating universal apps.
+# Para Android
+npm run android
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+# Para iOS
+npm run ios
+```
+
+### Scripts Disponíveis
+
+```bash
+npm start          # Inicia o servidor de desenvolvimento
+npm run start:dev  # Inicia com cliente de desenvolvimento
+npm run start:web  # Executa no navegador web
+npm run android    # Executa no Android
+npm run ios        # Executa no iOS
+npm run lint       # Executa o linter
+```
+
+## 📱 Plataformas Suportadas
+
+- **iOS** (iPhone e iPad)
+- **Android** (smartphones e tablets)
+- **Web** (navegadores modernos)
+
+## 🏗️ Estrutura do Projeto
+
+```
+ServicY/
+├── app/                    # Telas da aplicação
+│   ├── (tabs)/            # Navegação por abas
+│   ├── SplashScreen.tsx   # Tela de splash
+│   ├── WelcomeScreen.tsx  # Tela de boas-vindas
+│   ├── LoginScreen.tsx    # Tela de login
+│   ├── RegisterScreen.tsx # Tela de registro
+│   ├── HomeScreen.tsx     # Tela principal
+│   ├── ProfileScreen.tsx  # Tela de perfil
+│   └── ...
+├── assets/                # Recursos estáticos
+│   ├── images/           # Imagens do app
+│   ├── fonts/            # Fontes personalizadas
+│   └── Logo.png          # Logo do ServicY
+├── components/           # Componentes reutilizáveis
+├── constants/            # Constantes da aplicação
+├── hooks/               # Hooks customizados
+└── package.json         # Configurações do projeto
+```
+
+## 🎨 Design e Interface
+
+O ServicY possui uma interface moderna e intuitiva com:
+
+- **Gradientes suaves** para uma aparência elegante
+- **Navegação por abas** para fácil acesso às funcionalidades
+- **Feedback tátil** para melhor experiência do usuário
+- **Imagens otimizadas** para performance
+- **Design responsivo** para diferentes tamanhos de tela
+
+## 📄 Licença
+
+Este projeto foi desenvolvido como Trabalho de Conclusão de Curso (TCC) e está sob licença privada.
+
+## 👨‍💻 Desenvolvedor
+
+**Igor Carvalho**
+
+- Email: igor.carvalho@aluno.ifsp.edu.br
+- GitHub: [@igaooo](https://github.com/igaooo)
+
+## 📚 Instituição
+
+**Instituto Federal de São Paulo (IFSP)**
+
+- Curso: Tecnologia em Sistemas para Internet
+- Trabalho de Conclusão de Curso (TCC)
+
+---
+
+_Desenvolvido com ❤️ para conectar pessoas e serviços_
