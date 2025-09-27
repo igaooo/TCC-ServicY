@@ -6,6 +6,7 @@ import {
   Animated,
   FlatList,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -266,74 +267,43 @@ export default function HomeScreen() {
   };
 
   return (
-    <TouchableWithoutFeedback onPress={closeProfileMenu}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* Header */}
-      <LinearGradient
-        colors={['#D97904', '#ff8c42']}
-        style={styles.header}
-      >
-        <Animated.View
-          style={[
-            styles.headerContent,
-            {
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }]
-            }
-          ]}
+    <View style={styles.container}>
+      <ScrollView style={styles.scrollContainer} showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <LinearGradient
+          colors={['#D97904', '#ff8c42']}
+          style={styles.header}
         >
-          <View style={styles.headerText}>
-            <Text style={styles.ola}>Olá, usuário!</Text>
-            <Text style={styles.titulo}>Procure seu profissional</Text>
-          </View>
-          <View style={styles.profileMenuContainer}>
-            <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
-              <View style={styles.profileContainer}>
-                <Animated.View style={{ transform: [{ scale: profileScaleAnim }] }}>
-                  <Image
-                    source={require('../assets/perfil.jpg')}
-                    style={styles.perfil}
-                  />
-                </Animated.View>
-                <View style={styles.profileBadge}>
-                  <Ionicons name="person" size={16} color="#D97904" />
+          <Animated.View
+            style={[
+              styles.headerContent,
+              {
+                opacity: fadeAnim,
+                transform: [{ translateY: slideAnim }]
+              }
+            ]}
+          >
+            <View style={styles.headerText}>
+              <Text style={styles.ola}>Olá, usuário!</Text>
+              <Text style={styles.titulo}>Procure seu profissional</Text>
+            </View>
+            <View style={styles.profileMenuContainer}>
+              <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
+                <View style={styles.profileContainer}>
+                  <Animated.View style={{ transform: [{ scale: profileScaleAnim }] }}>
+                    <Image
+                      source={require('../assets/perfil.jpg')}
+                      style={styles.perfil}
+                    />
+                  </Animated.View>
+                  <View style={styles.profileBadge}>
+                    <Ionicons name="person" size={16} color="#D97904" />
+                  </View>
                 </View>
-              </View>
-            </TouchableOpacity>
-
-            {/* Menu Dropdown */}
-            {showProfileMenu && (
-              <Animated.View
-                style={[
-                  styles.profileMenu,
-                  {
-                    opacity: menuFadeAnim,
-                    transform: [{ scale: menuScaleAnim }]
-                  }
-                ]}
-              >
-                <TouchableOpacity
-                  style={styles.menuItem}
-                  onPress={() => handleMenuOption('profile')}
-                >
-                  <Ionicons name="person-outline" size={20} color="#333" />
-                  <Text style={styles.menuItemText}>Perfil</Text>
-                </TouchableOpacity>
-                
-                <View style={styles.menuDivider} />
-                
-                <TouchableOpacity
-                  style={styles.menuItem}
-                  onPress={() => handleMenuOption('history')}
-                >
-                  <Ionicons name="time-outline" size={20} color="#333" />
-                  <Text style={styles.menuItemText}>Histórico</Text>
-                </TouchableOpacity>
-              </Animated.View>
-            )}
-          </View>
-        </Animated.View>
-      </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
+        </LinearGradient>
 
       {/* Campo de busca */}
       <Animated.View
@@ -370,26 +340,9 @@ export default function HomeScreen() {
 
       {/* Profissionais diversos */}
       <Text style={styles.secaoTitulo}>Profissionais diversos</Text>
-      <FlatList
-        data={[1, 2, 3]}
-        horizontal
-        keyExtractor={(item, index) => index.toString()}
-        renderItem={() => (
-          <Image source={require('../assets/pro.jpg')} style={styles.diversoImagem} />
-        )}
-        contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}
-        showsHorizontalScrollIndicator={false}
-      />
-      <FlatList
-        data={[1, 2, 3, 4]}
-        horizontal
-        keyExtractor={(item, index) => index.toString()}
-        renderItem={() => (
-          <Image source={require('../assets/icon.png')} style={styles.diversoIcone} />
-        )}
-        contentContainerStyle={{ gap: 20, padding: 16 }}
-        showsHorizontalScrollIndicator={false}
-      />
+      <View style={styles.diversoContainer}>
+        <Image source={require('../assets/pro.jpg')} style={styles.diversoImagem} />
+      </View>
 
       {/* Profissionais populares */}
       <Animated.View
@@ -474,8 +427,48 @@ export default function HomeScreen() {
         contentContainerStyle={{ gap: 16, paddingHorizontal: 16 }}
         showsHorizontalScrollIndicator={false}
       />
-    </ScrollView>
-    </TouchableWithoutFeedback>
+      </ScrollView>
+
+      {/* Modal para o menu dropdown */}
+      <Modal
+        visible={showProfileMenu}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={closeProfileMenu}
+      >
+        <TouchableWithoutFeedback onPress={closeProfileMenu}>
+          <View style={styles.modalOverlay}>
+            <Animated.View
+              style={[
+                styles.profileMenu,
+                {
+                  opacity: menuFadeAnim,
+                  transform: [{ scale: menuScaleAnim }]
+                }
+              ]}
+            >
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('profile')}
+              >
+                <Ionicons name="person-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Perfil</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('history')}
+              >
+                <Ionicons name="time-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Histórico</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </View>
   );
 }
 
@@ -483,6 +476,17 @@ const styles = StyleSheet.create({
   container: { 
     flex: 1, 
     backgroundColor: '#f8f9fa' 
+  },
+  scrollContainer: {
+    flex: 1,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+    paddingTop: 120,
+    paddingRight: 20,
   },
   header: {
     padding: 20,
@@ -512,8 +516,6 @@ const styles = StyleSheet.create({
   },
   profileMenuContainer: {
     position: 'relative',
-    zIndex: 10000,
-    overflow: 'visible',
   },
   profileButton: {
     padding: 8,
@@ -525,9 +527,6 @@ const styles = StyleSheet.create({
     height: 65,
   },
   profileMenu: {
-    position: 'absolute',
-    top: 70,
-    right: -10,
     backgroundColor: '#fff',
     borderRadius: 12,
     paddingVertical: 8,
@@ -540,7 +539,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 12,
     elevation: 15,
-    zIndex: 9999,
   },
   menuItem: {
     flexDirection: 'row',
@@ -638,16 +636,16 @@ const styles = StyleSheet.create({
     marginBottom: 15,
     color: '#333',
   },
+  diversoContainer: {
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
   diversoImagem: {
     width: 100,
     height: 100,
     borderRadius: 15,
     borderWidth: 2,
     borderColor: '#D97904',
-  },
-  diversoIcone: {
-    width: 45,
-    height: 45,
   },
   popularSection: {
     marginTop: 20,
