@@ -1,9 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Animated,
+  Dimensions,
   FlatList,
   Image,
   Modal,
@@ -15,14 +18,60 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
+import { useAuth, useProfissionais, useUsuarios, useSolicitacoes } from '../hooks/useFirebase';
+
+const { height: screenHeight } = Dimensions.get('window');
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { user, logout } = useAuth();
+  const { profissionais, buscarProfissionais, loading: profissionaisLoading } = useProfissionais();
+  const { buscarPerfilUsuario } = useUsuarios();
   const [termoPesquisa, setTermoPesquisa] = useState('');
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  // Estados preparados para Firebase
-  // const [favoritos, setFavoritos] = useState<number[]>([]);
-  // const [categoriasSelecionadas, setCategoriasSelecionadas] = useState<string[]>([]);
+  const [usuarioData, setUsuarioData] = useState<any>(null);
+  const [showNotificationsModal, setShowNotificationsModal] = useState(false);
+  const [showShareDataModal, setShowShareDataModal] = useState(false);
+  const [shareDataConsent, setShareDataConsent] = useState(false);
+  const [solicitacaoSelecionada, setSolicitacaoSelecionada] = useState<any>(null);
+  const { atualizarStatusSolicitacao } = useSolicitacoes();
+  
+  // Dados mockados de solicitações pendentes
+  const [solicitacoesPendentes, setSolicitacoesPendentes] = useState([
+    {
+      id: '1',
+      usuarioId: 'user-1',
+      profissionalId: 'prof-1',
+      nomeUsuario: 'Maria Silva',
+      telefoneUsuario: '(11) 98765-4321',
+      emailUsuario: 'maria@email.com',
+      mensagem: 'Olá! Gostaria de solicitar um orçamento para pintura da minha casa. Pode entrar em contato?',
+      status: 'pendente' as const,
+      criadoEm: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 horas atrás
+    },
+    {
+      id: '2',
+      usuarioId: 'user-2',
+      profissionalId: 'prof-1',
+      nomeUsuario: 'João Santos',
+      telefoneUsuario: '(11) 97654-3210',
+      emailUsuario: 'joao@email.com',
+      mensagem: 'Preciso de um pintor urgente para um serviço. Qual o melhor horário para conversarmos?',
+      status: 'pendente' as const,
+      criadoEm: new Date(Date.now() - 5 * 60 * 60 * 1000), // 5 horas atrás
+    },
+    {
+      id: '3',
+      usuarioId: 'user-3',
+      profissionalId: 'prof-1',
+      nomeUsuario: 'Ana Costa',
+      telefoneUsuario: '(11) 96543-2109',
+      emailUsuario: 'ana@email.com',
+      mensagem: 'Boa tarde! Tenho interesse em contratar seus serviços de pintura. Poderia me passar mais informações?',
+      status: 'pendente' as const,
+      criadoEm: new Date(Date.now() - 24 * 60 * 60 * 1000), // 1 dia atrás
+    },
+  ]);
   
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -32,48 +81,98 @@ export default function HomeScreen() {
   const cardAnimations = useRef<{ [key: number]: Animated.Value }>({}).current;
   const menuFadeAnim = useRef(new Animated.Value(0)).current;
   const menuScaleAnim = useRef(new Animated.Value(0.8)).current;
+  const notificationScaleAnim = useRef(new Animated.Value(1)).current;
+  const notificationModalAnim = useRef(new Animated.Value(0)).current;
 
-  // Dados dos profissionais (serão substituídos por Firebase)
-  const profissionaisPopulares = useMemo(() => [
-    {
-      id: 1,
-      nome: 'Gilmar Antônio',
-      especialidade: 'Calheiro',
-      imagem: require('../assets/calheiro.jpg'),
-      avaliacao: 4.5,
-    },
-    {
-      id: 2,
-      nome: 'Mario Mario',
-      especialidade: 'Encanador',
-      imagem: require('../assets/mario.jpg'),
-      avaliacao: 4.8,
-    },
-  ], []);
+  const carregarProfissionais = useCallback(async () => {
+    // Removido o Alert para não interromper os testes quando Firebase está desabilitado
+    await buscarProfissionais(undefined, 10);
+    // if (!resultado.success) {
+    //   Alert.alert('Erro', 'Não foi possível carregar os profissionais: ' + resultado.error);
+    // }
+  }, [buscarProfissionais]);
 
-  const profissionaisImediato = useMemo(() => [
-    {
-      id: 1,
-      nome: 'Valtemir',
-      preco: 'R$ 25,00/hora',
-      imagem: require('../assets/valtemir.jpg'),
-      avaliacao: 3.7,
-    },
-    {
-      id: 2,
-      nome: 'Adenilton',
-      preco: 'R$ 29,00/hora',
-      imagem: require('../assets/adenilton.jpg'),
-      avaliacao: 3.2,
-    },
-    {
-      id: 3,
-      nome: 'Whellington',
-      preco: 'R$ 22,00/hora',
-      imagem: require('../assets/whellington.jpg'),
-      avaliacao: 2.9,
-    },
-  ], []);
+  const carregarDadosUsuario = useCallback(async () => {
+    if (!user) {
+      setUsuarioData(null);
+      return;
+    }
+
+    try {
+      const resultado = await buscarPerfilUsuario(user.uid);
+      if (resultado.success && resultado.data) {
+        setUsuarioData(resultado.data);
+      } else {
+        // Se não encontrar dados no Firestore, usar dados do Firebase Auth
+        setUsuarioData({
+          nome: user.displayName || 'Usuário',
+          email: user.email || ''
+        });
+      }
+    } catch {
+      // Fallback para dados do Firebase Auth
+      setUsuarioData({
+        nome: user.displayName || 'Usuário',
+        email: user.email || ''
+      });
+    }
+  }, [user, buscarPerfilUsuario]);
+
+  // Carregar profissionais e dados do usuário quando o componente montar
+  useEffect(() => {
+    carregarProfissionais();
+    carregarDadosUsuario();
+  }, [carregarProfissionais, carregarDadosUsuario]);
+
+  const handleLogout = async () => {
+    const resultado = await logout();
+    if (resultado.success) {
+      router.replace('/LoginScreen');
+    } else {
+      Alert.alert('Erro', resultado.error || 'Erro ao fazer logout');
+    }
+  };
+
+  const handleSejaProfissional = () => {
+    router.push('/ProfessionalRegistrationScreen');
+  };
+
+  // Usar dados do Firebase ou dados estáticos como fallback
+  const profissionaisPopulares = useMemo(() => {
+    if (profissionais.length > 0) {
+      return profissionais.map(prof => ({
+        id: prof.id,
+        nome: prof.nome,
+        especialidade: prof.especialidade,
+        imagem: prof.imagem || require('../assets/default_profile.jpg'),
+        avaliacao: prof.avaliacao || 4.0,
+        nota: prof.avaliacao || 4.0,
+        avaliacaoPercent: `${Math.round((prof.avaliacao || 4.0) * 20)}%`,
+      }));
+    }
+    
+    // Dados estáticos como fallback
+    return [
+      {
+        id: 1,
+        nome: 'Gilmar Antônio',
+        especialidade: 'Calheiro',
+        imagem: require('../assets/calheiro.jpg'),
+        avaliacao: 4.5,
+        nota: 4.5,
+        avaliacaoPercent: '90%',
+      },
+      {
+        id: 2,
+        nome: 'Mario Mario',
+        especialidade: 'Encanador',
+        imagem: require('../assets/mario.jpg'),
+        avaliacao: 4.8,
+        nota: 4.8,
+        avaliacaoPercent: '96%',
+      },
+    ];
+  }, [profissionais]);
 
   useEffect(() => {
     // Animação de entrada
@@ -222,7 +321,7 @@ export default function HomeScreen() {
     }
   };
 
-  const handleMenuOption = (option: 'profile' | 'history') => {
+  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'seed' | 'logout') => {
     // Fechar menu primeiro
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
@@ -241,8 +340,14 @@ export default function HomeScreen() {
       // Navegar após fechar o menu
       if (option === 'profile') {
         router.push('/ProfileScreen');
+      } else if (option === 'results') {
+        router.push('/ResultsScreen');
       } else if (option === 'history') {
         router.push('/HistoryScreen');
+      } else if (option === 'seed') {
+        router.push('/SeedDataScreen');
+      } else if (option === 'logout') {
+        handleLogout();
       }
     });
   };
@@ -266,6 +371,129 @@ export default function HomeScreen() {
     }
   };
 
+  const handleNotificationPress = () => {
+    // Animação do botão
+    Animated.sequence([
+      Animated.timing(notificationScaleAnim, {
+        toValue: 0.9,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+      Animated.timing(notificationScaleAnim, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    // Abrir modal
+    setShowNotificationsModal(true);
+    Animated.timing(notificationModalAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const closeNotificationsModal = () => {
+    Animated.timing(notificationModalAnim, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => {
+      setShowNotificationsModal(false);
+    });
+  };
+
+  const abrirModalCompartilhamento = (solicitacao: any) => {
+    setSolicitacaoSelecionada(solicitacao);
+    setShareDataConsent(false);
+
+    // fechar modal de notificações para evitar sobreposição visual
+    closeNotificationsModal();
+
+    // aguardar animação de fechamento antes de abrir o modal de compartilhamento
+    setTimeout(() => {
+      setShowShareDataModal(true);
+    }, 220);
+  };
+
+  const fecharModalCompartilhamento = (reabrirNotificacoes = false) => {
+    setShowShareDataModal(false);
+    setShareDataConsent(false);
+    setSolicitacaoSelecionada(null);
+
+    if (reabrirNotificacoes) {
+      // reabrir lista de notificações após pequena pausa
+      setTimeout(() => {
+        handleNotificationPress();
+      }, 150);
+    }
+  };
+
+  const handleAprovarSolicitacaoInterno = async (solicitacaoId: string) => {
+    try {
+      setSolicitacoesPendentes(prev => prev.filter(s => s.id !== solicitacaoId));
+
+      const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'aceita');
+      if (!resultado.success) {
+        console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
+      }
+
+      Alert.alert('Sucesso', 'Solicitação aprovada com sucesso!');
+    } catch {
+      Alert.alert('Erro', 'Erro ao aprovar solicitação');
+    }
+  };
+
+  const confirmarCompartilhamento = async () => {
+    if (!shareDataConsent || !solicitacaoSelecionada) {
+      return;
+    }
+
+    await handleAprovarSolicitacaoInterno(solicitacaoSelecionada.id);
+    fecharModalCompartilhamento();
+  };
+
+  const handleAprovarSolicitacao = (solicitacao: any) => {
+    abrirModalCompartilhamento(solicitacao);
+  };
+
+  const handleRecusarSolicitacao = async (solicitacaoId: string) => {
+    try {
+      // Atualizar status localmente
+      setSolicitacoesPendentes(prev => 
+        prev.filter(s => s.id !== solicitacaoId)
+      );
+
+      // Se Firebase estiver inicializado, atualizar no banco
+      const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'recusada');
+      if (!resultado.success) {
+        console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
+      }
+
+      Alert.alert('Solicitação Recusada', 'A solicitação foi recusada.');
+    } catch {
+      Alert.alert('Erro', 'Erro ao recusar solicitação');
+    }
+  };
+
+  const formatarData = (data: Date) => {
+    const agora = new Date();
+    const diferenca = agora.getTime() - data.getTime();
+    const horas = Math.floor(diferenca / (1000 * 60 * 60));
+    const dias = Math.floor(horas / 24);
+
+    if (dias > 0) {
+      return `${dias} dia${dias > 1 ? 's' : ''} atrás`;
+    } else if (horas > 0) {
+      return `${horas} hora${horas > 1 ? 's' : ''} atrás`;
+    } else {
+      const minutos = Math.floor(diferenca / (1000 * 60));
+      return `${minutos} minuto${minutos > 1 ? 's' : ''} atrás`;
+    }
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scrollContainer} showsVerticalScrollIndicator={false}>
@@ -284,21 +512,36 @@ export default function HomeScreen() {
             ]}
           >
             <View style={styles.headerText}>
-              <Text style={styles.ola}>Olá, usuário!</Text>
+              <Text style={styles.ola}>
+                Olá, {usuarioData?.nome || 'Usuário'}!
+              </Text>
               <Text style={styles.titulo}>Procure seu profissional</Text>
             </View>
             <View style={styles.profileMenuContainer}>
+              <TouchableOpacity 
+                onPress={handleNotificationPress} 
+                style={styles.notificationButton}
+              >
+                <Animated.View style={{ transform: [{ scale: notificationScaleAnim }] }}>
+                  <View style={styles.notificationIconContainer}>
+                    <Ionicons name="notifications" size={20} color="#D97904" />
+                    {solicitacoesPendentes.length > 0 && (
+                      <View style={styles.notificationBadge}>
+                        <Text style={styles.notificationBadgeText}>
+                          {solicitacoesPendentes.length > 9 ? '9+' : solicitacoesPendentes.length}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </Animated.View>
+              </TouchableOpacity>
               <TouchableOpacity onPress={handleProfilePress} style={styles.profileButton}>
                 <View style={styles.profileContainer}>
                   <Animated.View style={{ transform: [{ scale: profileScaleAnim }] }}>
-                    <Image
-                      source={require('../assets/perfil.jpg')}
-                      style={styles.perfil}
-                    />
+                    <View style={styles.profileIconContainer}>
+                      <Ionicons name="person" size={24} color="#D97904" />
+                    </View>
                   </Animated.View>
-                  <View style={styles.profileBadge}>
-                    <Ionicons name="person" size={16} color="#D97904" />
-                  </View>
                 </View>
               </TouchableOpacity>
             </View>
@@ -338,10 +581,82 @@ export default function HomeScreen() {
         </Animated.View>
       </Animated.View>
 
+      {/* Botão Seja um Profissional */}
+      <Animated.View
+        style={[
+          styles.sejaProfissionalSection,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }]
+          }
+        ]}
+      >
+        <TouchableOpacity 
+          style={styles.sejaProfissionalButton}
+          onPress={handleSejaProfissional}
+          activeOpacity={0.8}
+        >
+          <LinearGradient
+            colors={['#D97904', '#ff8c42']}
+            style={styles.sejaProfissionalGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+          >
+            <View style={styles.sejaProfissionalContent}>
+              <View style={styles.sejaProfissionalIcon}>
+                <Ionicons name="briefcase" size={24} color="#fff" />
+              </View>
+              <View style={styles.sejaProfissionalText}>
+                <Text style={styles.sejaProfissionalTitle}>Seja um Profissional</Text>
+                <Text style={styles.sejaProfissionalSubtitle}>
+                  Ofereça seus serviços na plataforma
+                </Text>
+              </View>
+              <Ionicons name="arrow-forward" size={20} color="#fff" />
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
+      </Animated.View>
+
       {/* Profissionais diversos */}
-      <Text style={styles.secaoTitulo}>Profissionais diversos</Text>
+      <View style={styles.secaoContainer}>
+        <Text style={styles.secaoTitulo}>Profissionais diversos</Text>
+        <View style={styles.secaoDivider} />
+      </View>
       <View style={styles.diversoContainer}>
-        <Image source={require('../assets/pro.jpg')} style={styles.diversoImagem} />
+        <FlatList
+          horizontal
+          data={[
+            { id: 1, nome: 'Eletricista', icon: 'flash', cor: '#FFD700' },
+            { id: 2, nome: 'Encanador', icon: 'water', cor: '#4A90E2' },
+            { id: 3, nome: 'Pintor', icon: 'brush', cor: '#E94B3C' },
+            { id: 4, nome: 'Pedreiro', icon: 'construct', cor: '#8B7355' },
+            { id: 5, nome: 'Carpinteiro', icon: 'hammer', cor: '#A0522D' },
+            { id: 6, nome: 'Jardineiro', icon: 'leaf', cor: '#228B22' },
+            { id: 7, nome: 'Marceneiro', icon: 'cube', cor: '#8B4513' },
+            { id: 8, nome: 'Calheiro', icon: 'home', cor: '#1E90FF' },
+          ]}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={styles.categoriaCard}
+              onPress={() => {
+                router.push({
+                  pathname: '/SearchResultsScreen',
+                  params: { termo: item.nome },
+                });
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.categoriaIconContainer, { backgroundColor: `${item.cor}20` }]}>
+                <Ionicons name={item.icon as any} size={28} color={item.cor} />
+              </View>
+              <Text style={styles.categoriaNome}>{item.nome}</Text>
+            </TouchableOpacity>
+          )}
+          contentContainerStyle={styles.categoriasList}
+          showsHorizontalScrollIndicator={false}
+        />
       </View>
 
       {/* Profissionais populares */}
@@ -354,79 +669,96 @@ export default function HomeScreen() {
           }
         ]}
       >
-        <View style={styles.popularHeader}>
+        <View style={styles.secaoContainer}>
           <Text style={styles.secaoTitulo}>Profissionais populares</Text>
-          <TouchableOpacity>
-            <Text style={styles.verMais}>Ver tudo {'>'}</Text>
-          </TouchableOpacity>
+          <View style={styles.secaoDivider} />
         </View>
-        <FlatList
-          horizontal
-          data={profissionaisPopulares}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={({ item }) => {
-            // Garantir que a animação existe
-            if (!cardAnimations[item.id]) {
-              cardAnimations[item.id] = new Animated.Value(1);
-            }
-            
-            return (
-              <Animated.View
-                style={[
-                  styles.profCardPop,
-                  {
-                    opacity: cardAnimations[item.id],
-                    transform: [
-                      { 
-                        translateY: cardAnimations[item.id].interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [50, 0],
-                        })
-                      },
-                      { scale: cardAnimations[item.id] }
-                    ]
-                  }
-                ]}
-              >
-              <Image source={item.imagem} style={styles.profImagePop} />
-              <Text style={styles.profNome}>{item.nome}</Text>
-              <Text style={styles.profEsp}>{item.especialidade}</Text>
-              <View style={styles.ratingContainer}>
-                <View style={styles.stars}>
-                  {Array.from({ length: Math.floor(item.avaliacao) }).map((_, i) => (
-                    <Ionicons key={i} name="star" size={12} color="#FFD700" />
-                  ))}
-                </View>
-                <Text style={styles.ratingText}>{item.avaliacao}</Text>
-              </View>
-            </Animated.View>
-            );
-          }}
-          contentContainerStyle={{ gap: 16, paddingHorizontal: 16 }}
-          showsHorizontalScrollIndicator={false}
-        />
-      </Animated.View>
-
-      {/* Profissionais de imediato */}
-      <Text style={styles.secaoTitulo}>Profissionais de imediato</Text>
-      <FlatList
-        horizontal
-        data={profissionaisImediato}
-        keyExtractor={(item) => item.id.toString()}
-        renderItem={({ item }) => (
-          <View style={styles.profCardImediato}>
-            <Image source={item.imagem} style={styles.profImageImediato} />
-            <Text style={styles.profNome}>{item.nome}</Text>
-            <Text style={styles.preco}>{item.preco}</Text>
-            <View style={styles.ratingContainer}>
-              <Ionicons name="star" size={12} color="#FFD700" />
-              <Text style={styles.ratingText}>{item.avaliacao}</Text>
-            </View>
+        
+        {profissionaisLoading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#D97904" />
+            <Text style={styles.loadingText}>Carregando profissionais...</Text>
           </View>
+        ) : (
+          <FlatList
+            horizontal
+            data={profissionaisPopulares}
+            keyExtractor={(item) => item.id.toString()}
+            renderItem={({ item }) => {
+              // Garantir que a animação existe
+              if (!cardAnimations[item.id]) {
+                cardAnimations[item.id] = new Animated.Value(1);
+              }
+              
+              return (
+                <TouchableOpacity
+                  onPress={() => {
+                    // Animação ao toque
+                    Animated.sequence([
+                      Animated.timing(cardAnimations[item.id], {
+                        toValue: 0.95,
+                        duration: 100,
+                        useNativeDriver: true,
+                      }),
+                      Animated.timing(cardAnimations[item.id], {
+                        toValue: 1,
+                        duration: 100,
+                        useNativeDriver: true,
+                      }),
+                    ]).start(() => {
+                      // Navegar para a tela de solicitar contato com os dados do profissional
+                      router.push({
+                        pathname: '/ContactRequestScreen',
+                        params: {
+                          profissionalId: item.id.toString(),
+                          nome: item.nome,
+                          especialidade: item.especialidade,
+                          avaliacao: item.avaliacaoPercent || `${Math.round(item.avaliacao * 20)}%`,
+                          nota: item.nota?.toString() || item.avaliacao?.toString() || '4.5',
+                          imagemId: item.id.toString(),
+                        },
+                      });
+                    });
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Animated.View
+                    style={[
+                      styles.profCardPop,
+                      {
+                        opacity: cardAnimations[item.id],
+                        transform: [
+                          { 
+                            translateY: cardAnimations[item.id].interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [50, 0],
+                            })
+                          },
+                          { scale: cardAnimations[item.id] }
+                        ]
+                      }
+                    ]}
+                  >
+                    <Image source={item.imagem} style={styles.profImagePop} />
+                    <Text style={styles.profNome}>{item.nome}</Text>
+                    <Text style={styles.profEsp}>{item.especialidade}</Text>
+                    <View style={styles.ratingContainer}>
+                      <View style={styles.stars}>
+                        {Array.from({ length: Math.floor(item.avaliacao) }).map((_, i) => (
+                          <Ionicons key={i} name="star" size={12} color="#FFD700" />
+                        ))}
+                      </View>
+                      <Text style={styles.ratingText}>{item.avaliacao}</Text>
+                    </View>
+                  </Animated.View>
+                </TouchableOpacity>
+              );
+            }}
+            contentContainerStyle={{ gap: 16, paddingHorizontal: 16 }}
+            showsHorizontalScrollIndicator={false}
+          />
         )}
-        contentContainerStyle={{ gap: 16, paddingHorizontal: 16 }}
-        showsHorizontalScrollIndicator={false}
-      />
+      </Animated.View>
       </ScrollView>
 
       {/* Modal para o menu dropdown */}
@@ -459,12 +791,226 @@ export default function HomeScreen() {
               
               <TouchableOpacity
                 style={styles.menuItem}
+                onPress={() => handleMenuOption('results')}
+              >
+                <Ionicons name="stats-chart-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Resultados</Text>
+              </TouchableOpacity>
+
+              <View style={styles.menuDivider} />
+
+              <TouchableOpacity
+                style={styles.menuItem}
                 onPress={() => handleMenuOption('history')}
               >
                 <Ionicons name="time-outline" size={20} color="#333" />
                 <Text style={styles.menuItemText}>Histórico</Text>
               </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('seed')}
+              >
+                <Ionicons name="leaf-outline" size={20} color="#4CAF50" />
+                <Text style={[styles.menuItemText, { color: '#4CAF50' }]}>Seed de Dados</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('logout')}
+              >
+                <Ionicons name="log-out-outline" size={20} color="#dc3545" />
+                <Text style={[styles.menuItemText, { color: '#dc3545' }]}>Sair</Text>
+              </TouchableOpacity>
             </Animated.View>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* Modal de Compartilhamento de Dados */}
+      <Modal
+        visible={showShareDataModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => fecharModalCompartilhamento()}
+      >
+        <TouchableWithoutFeedback onPress={() => fecharModalCompartilhamento(true)}>
+          <View style={styles.shareModalOverlay}>
+            <TouchableWithoutFeedback>
+              <View style={styles.shareModalContent}>
+                <View style={styles.shareModalHeader}>
+                  <Text style={styles.shareModalTitle}>Compartilhar dados do cliente</Text>
+                  <TouchableOpacity onPress={() => fecharModalCompartilhamento(true)}>
+                    <Ionicons name="close" size={24} color="#333" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.shareModalBody}>
+                  <Text style={styles.shareModalDescription}>
+                    Para prosseguir com a aprovação, confirme que você concorda em compartilhar
+                    seus dados de contato com o cliente para atender a esta solicitação.
+                  </Text>
+
+                  <TouchableOpacity
+                    onPress={() => setShareDataConsent(prev => !prev)}
+                    style={styles.shareConsentRow}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={shareDataConsent ? 'checkbox' : 'square-outline'}
+                      size={22}
+                      color={shareDataConsent ? '#28a745' : '#666'}
+                    />
+                    <Text style={styles.shareConsentText}>
+                      Concordo em compartilhar meus dados com o cliente
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.shareModalActions}>
+                  <TouchableOpacity
+                    style={styles.shareModalCancel}
+                    onPress={() => fecharModalCompartilhamento(true)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.shareModalCancelText}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.shareModalConfirm, !shareDataConsent && styles.shareModalConfirmDisabled]}
+                    onPress={confirmarCompartilhamento}
+                    activeOpacity={shareDataConsent ? 0.85 : 1}
+                    disabled={!shareDataConsent}
+                  >
+                    <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                    <Text style={styles.shareModalConfirmText}>Confirmar aprovação</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* Modal de Notificações */}
+      <Modal
+        visible={showNotificationsModal}
+        transparent={true}
+        animationType="none"
+        onRequestClose={closeNotificationsModal}
+      >
+        <TouchableWithoutFeedback onPress={closeNotificationsModal}>
+          <View style={styles.notificationModalOverlay}>
+            <TouchableWithoutFeedback>
+              <Animated.View
+                style={[
+                  styles.notificationModalContent,
+                  {
+                    opacity: notificationModalAnim,
+                    transform: [
+                      {
+                        translateY: notificationModalAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-50, 0],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              >
+                <View style={styles.notificationModalHeader}>
+                  <Text style={styles.notificationModalTitle}>
+                    Solicitações Pendentes
+                  </Text>
+                  <TouchableOpacity onPress={closeNotificationsModal}>
+                    <Ionicons name="close" size={24} color="#333" />
+                  </TouchableOpacity>
+                </View>
+
+                {solicitacoesPendentes.length === 0 ? (
+                  <View style={styles.emptyNotifications}>
+                    <Ionicons name="checkmark-circle-outline" size={64} color="#ccc" />
+                    <Text style={styles.emptyNotificationsText}>
+                      Nenhuma solicitação pendente
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.notificationListContainer}>
+                    <FlatList
+                      data={solicitacoesPendentes}
+                      keyExtractor={(item) => item.id}
+                      contentContainerStyle={styles.notificationList}
+                      showsVerticalScrollIndicator={true}
+                      nestedScrollEnabled={true}
+                      renderItem={({ item }) => (
+                      <View style={styles.notificationCard}>
+                        <View style={styles.notificationCardHeader}>
+                          <View style={styles.notificationUserInfo}>
+                            <View style={styles.notificationAvatar}>
+                              <Ionicons name="person" size={24} color="#D97904" />
+                            </View>
+                            <View style={styles.notificationUserDetails}>
+                              <Text style={styles.notificationUserName}>
+                                {item.nomeUsuario}
+                              </Text>
+                              <Text style={styles.notificationTime}>
+                                {formatarData(item.criadoEm)}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+
+                        <View style={styles.notificationContactInfo}>
+                          <View style={styles.notificationContactRow}>
+                            <Ionicons name="call" size={16} color="#666" />
+                            <Text style={styles.notificationContactText}>
+                              {item.telefoneUsuario}
+                            </Text>
+                          </View>
+                          <View style={styles.notificationContactRow}>
+                            <Ionicons name="mail" size={16} color="#666" />
+                            <Text style={styles.notificationContactText}>
+                              {item.emailUsuario}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.notificationMessage}>
+                          <Text style={styles.notificationMessageText}>
+                            {item.mensagem}
+                          </Text>
+                        </View>
+
+                        <View style={styles.notificationActions}>
+                          <TouchableOpacity
+                            style={styles.notificationButtonRecusar}
+                            onPress={() => handleRecusarSolicitacao(item.id)}
+                          >
+                            <Ionicons name="close-circle" size={20} color="#fff" />
+                            <Text style={styles.notificationButtonTextRecusar}>
+                              Recusar
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.notificationButtonAprovar}
+                            onPress={() => handleAprovarSolicitacao(item)}
+                          >
+                            <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                            <Text style={styles.notificationButtonTextAprovar}>
+                              Aprovar
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    )}
+                    />
+                  </View>
+                )}
+              </Animated.View>
+            </TouchableWithoutFeedback>
           </View>
         </TouchableWithoutFeedback>
       </Modal>
@@ -516,6 +1062,9 @@ const styles = StyleSheet.create({
   },
   profileMenuContainer: {
     position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   profileButton: {
     padding: 8,
@@ -557,12 +1106,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#e9ecef',
     marginHorizontal: 8,
   },
-  perfil: {
+  profileIconContainer: {
     width: 55,
     height: 55,
     borderRadius: 27.5,
+    backgroundColor: '#fff',
     borderWidth: 3,
-    borderColor: '#fff',
+    borderColor: '#D97904',
+    justifyContent: 'center',
+    alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
@@ -572,27 +1124,51 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 6,
   },
-  profileBadge: {
-    position: 'absolute',
-    bottom: -5,
-    right: -5,
-    backgroundColor: '#fff',
-    borderRadius: 15,
-    width: 30,
-    height: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: '#D97904',
-    shadowColor: '#000',
+  sejaProfissionalSection: {
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+  },
+  sejaProfissionalButton: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 3,
+      height: 4,
     },
-    shadowOpacity: 0.4,
-    shadowRadius: 6,
-    elevation: 8,
-    zIndex: 100,
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  sejaProfissionalGradient: {
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+  },
+  sejaProfissionalContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  sejaProfissionalIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  sejaProfissionalText: {
+    flex: 1,
+  },
+  sejaProfissionalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginBottom: 4,
+  },
+  sejaProfissionalSubtitle: {
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.9)',
   },
   searchSection: {
     paddingHorizontal: 20,
@@ -628,27 +1204,69 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#333',
   },
+  secaoContainer: {
+    marginTop: 30,
+    marginHorizontal: 20,
+    marginBottom: 20,
+  },
   secaoTitulo: {
     fontWeight: 'bold',
-    fontSize: 18,
-    marginTop: 25,
-    marginLeft: 20,
-    marginBottom: 15,
+    fontSize: 20,
     color: '#333',
+    marginBottom: 12,
+    letterSpacing: 0.5,
+  },
+  secaoDivider: {
+    height: 3,
+    width: 50,
+    backgroundColor: '#D97904',
+    borderRadius: 2,
+    marginBottom: 8,
   },
   diversoContainer: {
-    paddingHorizontal: 16,
-    alignItems: 'center',
+    marginHorizontal: 20,
+    marginBottom: 10,
+    alignItems: 'flex-start',
   },
-  diversoImagem: {
-    width: 100,
-    height: 100,
-    borderRadius: 15,
-    borderWidth: 2,
-    borderColor: '#D97904',
+  categoriasList: {
+    gap: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+  },
+  categoriaCard: {
+    alignItems: 'center',
+    marginRight: 8,
+    width: 90,
+    paddingVertical: 8,
+  },
+  categoriaIconContainer: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 10,
+    borderWidth: 2.5,
+    borderColor: '#f0f0f0',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  categoriaNome: {
+    fontSize: 13,
+    color: '#333',
+    fontWeight: '600',
+    textAlign: 'center',
+    letterSpacing: 0.3,
   },
   popularSection: {
-    marginTop: 20,
+    marginTop: 10,
+    marginBottom: 20,
   },
   popularHeader: {
     marginHorizontal: 20,
@@ -663,59 +1281,106 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   profCardPop: {
-    width: 160,
+    width: 170,
     backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 15,
+    borderRadius: 24,
+    padding: 18,
     alignItems: 'center',
+    marginHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
       height: 4,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 6,
+    borderWidth: 1,
+    borderColor: '#f0f0f0',
   },
   profImagePop: {
     width: 110,
     height: 110,
     borderRadius: 55,
-    borderWidth: 3,
+    borderWidth: 4,
     borderColor: '#D97904',
-    marginBottom: 10,
+    marginBottom: 12,
+    shadowColor: '#D97904',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
   },
   profNome: {
-    marginBottom: 4,
+    marginBottom: 6,
     fontWeight: 'bold',
-    fontSize: 14,
+    fontSize: 15,
     color: '#333',
+    letterSpacing: 0.3,
+    textAlign: 'center',
   },
   profEsp: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#666',
-    marginBottom: 8,
+    marginBottom: 10,
+    textAlign: 'center',
+    fontWeight: '500',
   },
   ratingContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
+    width: '100%',
+    marginTop: 4,
   },
   stars: {
     flexDirection: 'row',
-    gap: 2,
+    gap: 3,
+    alignItems: 'center',
   },
   ratingText: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#666',
+    fontWeight: '700',
+    marginLeft: 2,
+  },
+  loadingContainer: {
+    padding: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+  },
+  preco: {
+    fontSize: 12,
+    color: '#D97904',
     fontWeight: '600',
   },
-  profCardImediato: {
-    width: 120,
+  // Estilos do botão de notificação
+  notificationButton: {
+    padding: 8,
+  },
+  notificationIconContainer: {
+    position: 'relative',
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: '#fff',
-    borderRadius: 15,
-    padding: 12,
+    justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#D97904',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
@@ -725,17 +1390,266 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
-  profImageImediato: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+  notificationBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    backgroundColor: '#dc3545',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 5,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  notificationBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  // Estilos do modal de notificações
+  notificationModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  notificationModalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '90%',
+    maxHeight: '80%',
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 10,
+    overflow: 'hidden',
+  },
+  notificationModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e9ecef',
+  },
+  notificationModalTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  notificationListContainer: {
+    height: screenHeight * 0.4, // 40% da altura da tela para permitir scroll
+  },
+  notificationList: {
+    paddingBottom: 10,
+  },
+  notificationCard: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 15,
+    padding: 15,
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: '#e9ecef',
+  },
+  notificationCardHeader: {
+    marginBottom: 12,
+  },
+  notificationUserInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  notificationAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
     borderWidth: 2,
     borderColor: '#D97904',
-    marginBottom: 8,
+    marginRight: 12,
   },
-  preco: {
+  notificationUserDetails: {
+    flex: 1,
+  },
+  notificationUserName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 4,
+  },
+  notificationTime: {
     fontSize: 12,
-    color: '#D97904',
+    color: '#666',
+  },
+  notificationContactInfo: {
+    marginBottom: 12,
+    paddingLeft: 62,
+  },
+  notificationContactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  notificationContactText: {
+    fontSize: 14,
+    color: '#666',
+    marginLeft: 8,
+  },
+  notificationMessage: {
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: '#D97904',
+  },
+  notificationMessageText: {
+    fontSize: 14,
+    color: '#333',
+    lineHeight: 20,
+  },
+  notificationActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  notificationButtonRecusar: {
+    flex: 1,
+    backgroundColor: '#dc3545',
+    borderRadius: 10,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  notificationButtonTextRecusar: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  notificationButtonAprovar: {
+    flex: 1,
+    backgroundColor: '#28a745',
+    borderRadius: 10,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  notificationButtonTextAprovar: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  emptyNotifications: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyNotificationsText: {
+    fontSize: 16,
+    color: '#999',
+    marginTop: 16,
+  },
+  shareModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  shareModalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 18,
+    width: '100%',
+    maxWidth: 380,
+    paddingVertical: 22,
+    paddingHorizontal: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    elevation: 12,
+  },
+  shareModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  shareModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#333',
+    flex: 1,
+    marginRight: 12,
+  },
+  shareModalBody: {
+    gap: 16,
+  },
+  shareModalDescription: {
+    fontSize: 14,
+    color: '#555',
+    lineHeight: 20,
+  },
+  shareConsentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  shareConsentText: {
+    fontSize: 14,
+    color: '#333',
+    flex: 1,
+  },
+  shareModalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: 24,
+  },
+  shareModalCancel: {
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: '#e9ecef',
+  },
+  shareModalCancelText: {
+    color: '#333',
     fontWeight: '600',
+    fontSize: 14,
+  },
+  shareModalConfirm: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: '#28a745',
+  },
+  shareModalConfirmDisabled: {
+    backgroundColor: '#9acfa8',
+  },
+  shareModalConfirmText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

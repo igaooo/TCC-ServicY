@@ -1,9 +1,10 @@
 // app/RequestContactScreen.tsx
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
     Alert,
     Animated,
     Image,
@@ -16,11 +17,42 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { useAuth, useSolicitacoes } from '../hooks/useFirebase';
 
 export default function RequestContactScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
+  const { user } = useAuth();
+  const { criarSolicitacao } = useSolicitacoes();
   const [mensagem, setMensagem] = useState('');
   const [enviando, setEnviando] = useState(false);
+
+  // Mapeamento de imagens mockadas por ID
+  const imagensMockadas: { [key: string]: any } = {
+    '1': require('../assets/calheiro.jpg'), // Gilmar Antônio (Calheiro)
+    '2': require('../assets/mario.jpg'), // Mario Mario (Encanador)
+    // Eletricistas
+    '3': require('../assets/eletricista1.jpg'),
+    '4': require('../assets/eletricista2.jpg'),
+    '5': require('../assets/eletricista3.jpg'),
+    '6': require('../assets/eletricista4.jpg'),
+  };
+
+  // Dados do profissional vindos dos parâmetros ou dados padrão
+  const profissional = React.useMemo(() => {
+    const imagemId = params.imagemId as string || '1';
+    const nota = params.nota ? parseFloat(params.nota as string) : 4.2;
+    
+    return {
+      id: (params.profissionalId as string) || 'prof-123',
+      nome: (params.nome as string) || 'Cléber Almeida',
+      especialidade: (params.especialidade as string) || 'Pintor',
+      nota: nota,
+      imagem: imagensMockadas[imagemId] || require('../assets/eletricista.jpg'),
+      telefone: '(11) 99999-9999',
+      email: 'profissional@servicy.com'
+    };
+  }, [params]);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -51,6 +83,11 @@ export default function RequestContactScreen() {
   }, [fadeAnim, slideAnim, cardScaleAnim]);
 
   const enviarSolicitacao = async () => {
+    if (!user) {
+      Alert.alert('Erro', 'Você precisa estar logado para enviar uma solicitação');
+      return;
+    }
+
     if (!mensagem.trim()) {
       Alert.alert('Erro', 'Por favor, digite uma mensagem antes de enviar.');
       return;
@@ -72,15 +109,32 @@ export default function RequestContactScreen() {
 
     setEnviando(true);
     
-    // Simula o envio da solicitação
-    setTimeout(() => {
+    try {
+      const dadosSolicitacao = {
+        usuarioId: user.uid,
+        profissionalId: profissional.id,
+        nomeUsuario: user.displayName || 'Usuário',
+        telefoneUsuario: '', // Seria preenchido com dados do perfil
+        emailUsuario: user.email || '',
+        mensagem: mensagem.trim()
+      };
+
+      const resultado = await criarSolicitacao(dadosSolicitacao);
+      
+      if (resultado.success) {
+        Alert.alert(
+          'Solicitação Enviada!', 
+          'Sua solicitação foi enviada com sucesso. O profissional entrará em contato em breve.',
+          [{ text: 'OK', onPress: () => router.back() }]
+        );
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao enviar solicitação');
+      }
+    } catch (error) {
+      Alert.alert('Erro', 'Erro inesperado ao enviar solicitação');
+    } finally {
       setEnviando(false);
-      Alert.alert(
-        'Solicitação Enviada!', 
-        'Sua solicitação foi enviada com sucesso. O profissional entrará em contato em breve.',
-        [{ text: 'OK', onPress: () => router.back() }]
-      );
-    }, 2000);
+    }
   };
 
   const handleInputFocus = () => {
@@ -132,15 +186,18 @@ export default function RequestContactScreen() {
             ]}
           >
             <Image
-              source={require('../assets/pintor.jpg')}
+              source={profissional.imagem}
               style={styles.image}
             />
             <View style={styles.professionalInfo}>
-              <Text style={styles.nome}>Cléber Almeida</Text>
-              <Text style={styles.profissao}>Pintor</Text>
+              <Text style={styles.nome}>{profissional.nome}</Text>
+              <Text style={styles.profissao}>{profissional.especialidade}</Text>
               <View style={styles.ratingContainer}>
-                <Text style={styles.estrelas}>⭐⭐⭐⭐</Text>
-                <Text style={styles.ratingText}>4.2</Text>
+                <Text style={styles.estrelas}>
+                  {Array.from({ length: Math.floor(profissional.nota) }).map((_, i) => '⭐').join('')}
+                  {profissional.nota % 1 >= 0.5 && Math.floor(profissional.nota) < 5 ? '⭐' : ''}
+                </Text>
+                <Text style={styles.ratingText}>{profissional.nota.toFixed(1)}</Text>
               </View>
             </View>
           </Animated.View>
@@ -207,9 +264,11 @@ export default function RequestContactScreen() {
               onPress={enviarSolicitacao}
               disabled={enviando}
             >
-              <Text style={styles.botaoTexto}>
-                {enviando ? 'Enviando...' : 'Solicitar Contato'}
-              </Text>
+              {enviando ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.botaoTexto}>Solicitar Contato</Text>
+              )}
             </TouchableOpacity>
           </Animated.View>
 

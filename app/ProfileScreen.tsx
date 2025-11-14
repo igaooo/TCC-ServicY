@@ -4,24 +4,39 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
+    Alert,
     Animated,
     Image,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    TouchableWithoutFeedback,
     View,
 } from 'react-native';
+import { useAuth, useUsuarios } from '../hooks/useFirebase';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { user, logout, loading: authLoading } = useAuth();
+  const { buscarPerfilUsuario, atualizarPerfilUsuario, loading: usuariosLoading } = useUsuarios();
   const [nome, setNome] = useState('');
   const [celular, setCelular] = useState('');
   const [dataNascimento, setDataNascimento] = useState('');
   const [endereco, setEndereco] = useState('');
   const [imagem, setImagem] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [carregandoPerfil, setCarregandoPerfil] = useState(true);
+
+  // Refs para os campos de texto
+  const nomeRef = useRef<TextInput>(null);
+  const celularRef = useRef<TextInput>(null);
+  const enderecoRef = useRef<TextInput>(null);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -29,6 +44,40 @@ export default function ProfileScreen() {
   const imageScaleAnim = useRef(new Animated.Value(0.8)).current;
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
   const cameraScaleAnim = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    carregarPerfilUsuario();
+  }, [user, authLoading]);
+
+  const carregarPerfilUsuario = async () => {
+    // Aguardar o carregamento da autenticação
+    if (authLoading) {
+      return;
+    }
+
+    if (!user) {
+      router.replace('/LoginScreen');
+      return;
+    }
+
+    setCarregandoPerfil(true);
+    const resultado = await buscarPerfilUsuario(user.uid);
+    
+    if (resultado.success && resultado.data) {
+      const perfil = resultado.data;
+      setNome(perfil.nome || '');
+      setCelular(perfil.telefone || '');
+      setEndereco(perfil.endereco || '');
+      setImagem(perfil.fotoPerfil || null);
+    } else {
+      // Se não encontrar perfil, usar dados do Firebase Auth
+      setNome(user.displayName || '');
+      setCelular('');
+      setEndereco('');
+    }
+    
+    setCarregandoPerfil(false);
+  };
 
   useEffect(() => {
     // Animação de entrada
@@ -91,7 +140,17 @@ export default function ProfileScreen() {
     }
   };
 
-  const salvarPerfil = () => {
+  const salvarPerfil = async () => {
+    if (!user) {
+      Alert.alert('Erro', 'Usuário não encontrado');
+      return;
+    }
+
+    if (!nome.trim()) {
+      Alert.alert('Erro', 'Nome é obrigatório');
+      return;
+    }
+
     setSalvando(true);
     
     // Animação do botão
@@ -108,16 +167,79 @@ export default function ProfileScreen() {
       }),
     ]).start();
 
-    // Simular salvamento
-    setTimeout(() => {
+    try {
+      const dadosAtualizacao = {
+        nome: nome.trim(),
+        telefone: celular.trim(),
+        endereco: endereco.trim(),
+        fotoPerfil: imagem,
+        atualizadoEm: new Date()
+      };
+
+      const resultado = await atualizarPerfilUsuario(user.uid, dadosAtualizacao);
+      
+      if (resultado.success) {
+        Alert.alert('Sucesso', 'Perfil atualizado com sucesso!');
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao atualizar perfil');
+      }
+    } catch (error) {
+      Alert.alert('Erro', 'Erro inesperado ao salvar perfil');
+    } finally {
       setSalvando(false);
-      console.log('Dados do perfil:', { nome, celular, dataNascimento, endereco, imagem });
-      alert('Perfil salvo com sucesso!');
-    }, 1500);
+    }
   };
 
+  const dismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
+
+  const handleLogout = async () => {
+    Alert.alert(
+      'Sair',
+      'Tem certeza que deseja sair da sua conta?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { 
+          text: 'Sair', 
+          style: 'destructive',
+          onPress: async () => {
+            const resultado = await logout();
+            if (resultado.success) {
+              router.replace('/LoginScreen');
+            } else {
+              Alert.alert('Erro', resultado.error || 'Erro ao fazer logout');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  // Mostrar loading enquanto verifica autenticação
+  if (authLoading || carregandoPerfil) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#D97904" />
+        <Text style={styles.loadingText}>Carregando perfil...</Text>
+      </View>
+    );
+  }
+
   return (
-    <ScrollView style={styles.container}>
+    <KeyboardAvoidingView 
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+    >
+      <TouchableWithoutFeedback onPress={dismissKeyboard}>
+        <ScrollView 
+          style={styles.scrollContainer}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
       {/* Cabeçalho */}
       <LinearGradient
         colors={['#D97904', '#ff8c42']}
@@ -127,41 +249,51 @@ export default function ProfileScreen() {
           <Ionicons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Perfil</Text>
+        <TouchableOpacity onPress={handleLogout}>
+          <Ionicons name="log-out-outline" size={24} color="#fff" />
+        </TouchableOpacity>
       </LinearGradient>
 
-      <LinearGradient
-        colors={['#D97904', '#ff8c42']}
-        style={styles.topSection}
-      >
-        <Animated.View
-          style={[
-            styles.topContent,
-            {
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }]
-            }
-          ]}
-        >
-          <Text style={styles.configureTitle}>Configure seu perfil</Text>
-          <Text style={styles.configureText}>
-            Atualize seu perfil para se conectar com um profissional.
-          </Text>
+      {carregandoPerfil ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#D97904" />
+          <Text style={styles.loadingText}>Carregando perfil...</Text>
+        </View>
+      ) : (
+        <>
+          <LinearGradient
+            colors={['#D97904', '#ff8c42']}
+            style={styles.topSection}
+          >
+            <Animated.View
+              style={[
+                styles.topContent,
+                {
+                  opacity: fadeAnim,
+                  transform: [{ translateY: slideAnim }]
+                }
+              ]}
+            >
+              <Text style={styles.configureTitle}>Configure seu perfil</Text>
+              <Text style={styles.configureText}>
+                Atualize seu perfil para se conectar com um profissional.
+              </Text>
 
-          <View style={styles.imageWrapper}>
-            <Animated.View style={{ transform: [{ scale: imageScaleAnim }] }}>
-              <Image
-                source={imagem ? { uri: imagem } : require('../assets/perfil.jpg')}
-                style={styles.profileImage}
-              />
+              <View style={styles.imageWrapper}>
+                <Animated.View style={{ transform: [{ scale: imageScaleAnim }] }}>
+                  <Image
+                    source={imagem ? { uri: imagem } : require('../assets/perfil.jpg')}
+                    style={styles.profileImage}
+                  />
+                </Animated.View>
+                <Animated.View style={{ transform: [{ scale: cameraScaleAnim }] }}>
+                  <TouchableOpacity style={styles.cameraButton} onPress={escolherImagem}>
+                    <Ionicons name="camera" size={20} color="#D97904" />
+                  </TouchableOpacity>
+                </Animated.View>
+              </View>
             </Animated.View>
-            <Animated.View style={{ transform: [{ scale: cameraScaleAnim }] }}>
-              <TouchableOpacity style={styles.cameraButton} onPress={escolherImagem}>
-                <Ionicons name="camera" size={20} color="#D97904" />
-              </TouchableOpacity>
-            </Animated.View>
-          </View>
-        </Animated.View>
-      </LinearGradient>
+          </LinearGradient>
 
       {/* Informações Pessoais */}
       <Animated.View 
@@ -178,23 +310,29 @@ export default function ProfileScreen() {
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Nome</Text>
           <TextInput
+            ref={nomeRef}
             placeholder="Ex: João Silva"
             style={styles.input}
             value={nome}
             onChangeText={setNome}
             placeholderTextColor="#999"
+            returnKeyType="next"
+            onSubmitEditing={() => celularRef.current?.focus()}
           />
         </View>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Número de Celular</Text>
           <TextInput
+            ref={celularRef}
             placeholder="Ex: +5518999999999"
             keyboardType="phone-pad"
             style={styles.input}
             value={celular}
             onChangeText={setCelular}
             placeholderTextColor="#999"
+            returnKeyType="next"
+            onSubmitEditing={() => enderecoRef.current?.focus()}
           />
         </View>
 
@@ -207,17 +345,22 @@ export default function ProfileScreen() {
             value={dataNascimento}
             onChangeText={setDataNascimento}
             placeholderTextColor="#999"
+            returnKeyType="next"
+            onSubmitEditing={() => enderecoRef.current?.focus()}
           />
         </View>
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Endereço</Text>
           <TextInput
+            ref={enderecoRef}
             placeholder="Ex: Rua Pedro Cavalo, X"
             style={styles.input}
             value={endereco}
             onChangeText={setEndereco}
             placeholderTextColor="#999"
+            returnKeyType="done"
+            onSubmitEditing={dismissKeyboard}
           />
         </View>
 
@@ -227,13 +370,19 @@ export default function ProfileScreen() {
             onPress={salvarPerfil}
             disabled={salvando}
           >
-            <Text style={styles.saveButtonText}>
-              {salvando ? 'Salvando...' : 'Salvar'}
-            </Text>
+            {salvando ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.saveButtonText}>Salvar</Text>
+            )}
           </TouchableOpacity>
         </Animated.View>
       </Animated.View>
-    </ScrollView>
+        </>
+      )}
+        </ScrollView>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -242,9 +391,17 @@ const styles = StyleSheet.create({
     flex: 1, 
     backgroundColor: '#f8f9fa' 
   },
+  scrollContainer: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: 20,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 15,
@@ -253,7 +410,20 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 22,
     fontWeight: 'bold',
-    marginLeft: 12,
+    flex: 1,
+    textAlign: 'center',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 40,
+  },
+  loadingText: {
+    marginTop: 15,
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
   },
   topSection: {
     alignItems: 'center',
@@ -387,5 +557,16 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 16,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#f5f5f5',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#666',
   },
 });

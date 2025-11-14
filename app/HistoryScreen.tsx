@@ -1,33 +1,44 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Animated,
-    FlatList,
     Image,
+    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
     View
 } from 'react-native';
 
-interface Professional {
+type StatusServico = 'aprovado' | 'rejeitado' | 'pendente';
+
+interface ServicoPrestado {
   id: number;
   nome: string;
   avaliacoes: number;
   rating: number;
-  status: 'ativo' | 'bloqueado' | 'pendente';
+  status: StatusServico;
   imagem: any;
 }
 
-const profissionais: Professional[] = [
+interface ServicoSolicitado {
+  id: number;
+  profissional: string;
+  especialidade: string;
+  data: string;
+  status: StatusServico;
+  imagem: any;
+}
+
+const servicosPrestadosMock: ServicoPrestado[] = [
   {
     id: 1,
     nome: 'Edenilson',
     avaliacoes: 5,
     rating: 4,
-    status: 'ativo',
+    status: 'aprovado',
     imagem: require('../assets/eletricista1.jpg'),
   },
   {
@@ -35,7 +46,7 @@ const profissionais: Professional[] = [
     nome: 'Gleideson',
     avaliacoes: 5,
     rating: 4,
-    status: 'bloqueado',
+    status: 'rejeitado',
     imagem: require('../assets/eletricista2.jpg'),
   },
   {
@@ -46,19 +57,54 @@ const profissionais: Professional[] = [
     status: 'pendente',
     imagem: require('../assets/eletricista3.jpg'),
   },
+  {
+    id: 4,
+    nome: 'Tatiane Souza',
+    avaliacoes: 8,
+    rating: 5,
+    status: 'aprovado',
+    imagem: require('../assets/eletricista4.jpg'),
+  },
+];
+
+const servicosSolicitadosMock: ServicoSolicitado[] = [
+  {
+    id: 101,
+    profissional: 'Gilmar Antônio',
+    especialidade: 'Calheiro',
+    data: '02 nov 2025',
+    status: 'aprovado',
+    imagem: require('../assets/calheiro.jpg'),
+  },
+  {
+    id: 102,
+    profissional: 'Mario Mario',
+    especialidade: 'Encanador',
+    data: '28 out 2025',
+    status: 'pendente',
+    imagem: require('../assets/mario.jpg'),
+  },
+  {
+    id: 103,
+    profissional: 'Gilmar Antônio',
+    especialidade: 'Calheiro',
+    data: '15 out 2025',
+    status: 'rejeitado',
+    imagem: require('../assets/calheiro.jpg'),
+  },
 ];
 
 export default function HistoryScreen() {
   const router = useRouter();
-  const [profissionaisData] = useState<Professional[]>(profissionais);
-  
-  // Animações
+  const [abaAtiva, setAbaAtiva] = useState<'prestados' | 'solicitados'>('prestados');
+  const [servicosPrestados] = useState<ServicoPrestado[]>(servicosPrestadosMock);
+  const [servicosSolicitados] = useState<ServicoSolicitado[]>(servicosSolicitadosMock);
+
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
   const cardAnimations = useRef<{ [key: number]: Animated.Value }>({}).current;
 
   useEffect(() => {
-    // Animação de entrada
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -72,61 +118,25 @@ export default function HistoryScreen() {
       }),
     ]).start();
 
-    // Inicializar animações dos cards
-    profissionaisData.forEach((prof, index) => {
-      cardAnimations[prof.id] = new Animated.Value(0);
-      Animated.timing(cardAnimations[prof.id], {
+    [...servicosPrestados, ...servicosSolicitados].forEach((servico, index) => {
+      const anim = new Animated.Value(0);
+      cardAnimations[servico.id] = anim;
+      Animated.timing(anim, {
         toValue: 1,
         duration: 400,
-        delay: index * 150,
+        delay: index * 120,
         useNativeDriver: true,
       }).start();
     });
-  }, [fadeAnim, slideAnim, cardAnimations, profissionaisData]);
+  }, [fadeAnim, slideAnim, cardAnimations, servicosPrestados, servicosSolicitados]);
 
-  const getCardStyle = (status: string) => {
-    switch (status) {
-      case 'ativo':
-        return styles.cardAtivo;
-      case 'bloqueado':
-        return styles.cardBloqueado;
-      case 'pendente':
-        return styles.cardPendente;
-      default:
-        return styles.cardAtivo;
-    }
-  };
-
-  const getTextStyle = (status: string) => {
-    switch (status) {
-      case 'bloqueado':
-        return styles.textWhite;
-      default:
-        return styles.textBlack;
-    }
-  };
-
-  const getButtonStyle = (status: string) => {
-    switch (status) {
-      case 'bloqueado':
-        return styles.buttonBloqueado;
-      case 'pendente':
-        return styles.buttonPendente;
-      default:
-        return styles.buttonAtivo;
-    }
-  };
-
-  const getButtonText = (status: string) => {
-    switch (status) {
-      case 'bloqueado':
-        return 'Bloqueado';
-      case 'pendente':
-        return 'Verificar';
-      default:
-        return 'Avaliar';
-    }
-  };
+  const separarServicosPrestados = useMemo(() => {
+    return {
+      aprovado: servicosPrestados.filter((servico) => servico.status === 'aprovado'),
+      pendente: servicosPrestados.filter((servico) => servico.status === 'pendente'),
+      rejeitado: servicosPrestados.filter((servico) => servico.status === 'rejeitado'),
+    };
+  }, [servicosPrestados]);
 
   const renderStars = (rating: number) => {
     return Array.from({ length: 5 }).map((_, index) => (
@@ -139,84 +149,89 @@ export default function HistoryScreen() {
     ));
   };
 
-  const handleAction = (profissional: Professional) => {
-    console.log(`Ação para ${profissional.nome}: ${profissional.status}`);
-    // Aqui você pode implementar as ações específicas para cada status
+  const getTituloStatus = (status: StatusServico) => {
+    if (status === 'aprovado') return 'Aprovados';
+    if (status === 'rejeitado') return 'Rejeitados';
+    return 'Pendentes';
   };
 
-  const handleMoreInfo = (profissional: Professional) => {
-    console.log(`Mais informações para ${profissional.nome}`);
-    // Aqui você pode navegar para uma tela de detalhes
+  const getBadgeText = (status: StatusServico) => {
+    if (status === 'aprovado') return 'Aprovado';
+    if (status === 'rejeitado') return 'Rejeitado';
+    return 'Pendente';
   };
 
-  const renderProfessionalCard = ({ item }: { item: Professional }) => {
-    // Garantir que a animação existe
-    if (!cardAnimations[item.id]) {
-      cardAnimations[item.id] = new Animated.Value(1);
-    }
+  const getBadgeStyle = (status: StatusServico) => {
+    if (status === 'aprovado') return [styles.statusBadge, styles.badgeAprovado];
+    if (status === 'rejeitado') return [styles.statusBadge, styles.badgeRejeitado];
+    return [styles.statusBadge, styles.badgePendente];
+  };
+
+  const getCardStyle = (status: StatusServico) => {
+    if (status === 'aprovado') return styles.cardAprovado;
+    if (status === 'rejeitado') return styles.cardRejeitado;
+    return styles.cardPendente;
+  };
+
+  const getTextColor = (status: StatusServico) => {
+    if (status === 'rejeitado') return styles.textLight;
+    return styles.textDark;
+  };
+
+  const getDotStyle = (status: StatusServico) => {
+    if (status === 'aprovado') return styles.dotAprovado;
+    if (status === 'rejeitado') return styles.dotRejeitado;
+    return styles.dotPendente;
+  };
+
+  const renderServicoPrestado = (servico: ServicoPrestado) => {
+    const anim = cardAnimations[servico.id] ?? new Animated.Value(1);
 
     return (
       <Animated.View
         style={[
           styles.card,
-          getCardStyle(item.status),
+          getCardStyle(servico.status),
           {
-            opacity: cardAnimations[item.id],
+            opacity: anim,
             transform: [
-              { 
-                translateY: cardAnimations[item.id].interpolate({
+              {
+                translateY: anim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [50, 0],
-                })
+                  outputRange: [40, 0],
+                }),
               },
-              { scale: cardAnimations[item.id] }
-            ]
-          }
+            ],
+          },
         ]}
       >
-        <Image source={item.imagem} style={styles.profileImage} />
+        <Image source={servico.imagem} style={styles.profileImage} />
         
         <View style={styles.cardContent}>
           <View style={styles.infoSection}>
-            <Text style={[styles.nome, getTextStyle(item.status)]}>
-              {item.nome}
-            </Text>
+            <Text style={[styles.nome, getTextColor(servico.status)]}>{servico.nome}</Text>
             
             <View style={styles.avaliacoesContainer}>
-              <View style={[
-                styles.avaliacoesDot, 
-                item.status === 'bloqueado' ? styles.dotBloqueado : styles.dotAtivo
-              ]} />
-              <Text style={[
-                styles.avaliacoesText, 
-                getTextStyle(item.status)
-              ]}>
-                {item.avaliacoes} Avaliações
+              <View style={[styles.avaliacoesDot, getDotStyle(servico.status)]} />
+              <Text style={[styles.avaliacoesText, getTextColor(servico.status)]}>
+                {servico.avaliacoes} avaliações
               </Text>
             </View>
             
             <View style={styles.starsContainer}>
-              {renderStars(item.rating)}
+              {renderStars(servico.rating)}
             </View>
           </View>
           
           <View style={styles.buttonsContainer}>
-            <TouchableOpacity
-              style={[styles.actionButton, getButtonStyle(item.status)]}
-              onPress={() => handleAction(item)}
-            >
-              <Text style={styles.buttonText}>
-                {getButtonText(item.status)}
-              </Text>
-            </TouchableOpacity>
+            <View style={getBadgeStyle(servico.status)}>
+              <Ionicons name="checkmark-circle" size={16} color="#fff" />
+              <Text style={styles.badgeText}>{getBadgeText(servico.status)}</Text>
+            </View>
             
-            <TouchableOpacity
-              style={[styles.infoButton, getButtonStyle(item.status)]}
-              onPress={() => handleMoreInfo(item)}
-            >
-              <Text style={styles.buttonText}>
-                Mais informações
-              </Text>
+            <TouchableOpacity style={styles.secondaryButton}>
+              <Ionicons name="information-circle-outline" size={18} color="#D97904" />
+              <Text style={styles.secondaryButtonText}>Detalhes</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -224,20 +239,52 @@ export default function HistoryScreen() {
     );
   };
 
+  const renderServicoSolicitado = (servico: ServicoSolicitado) => {
+    const anim = cardAnimations[servico.id] ?? new Animated.Value(1);
+
+    return (
+      <Animated.View
+        style={[
+          styles.cardSolicitado,
+          {
+            opacity: anim,
+            transform: [
+              {
+                translateY: anim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [40, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Image source={servico.imagem} style={styles.solicitadoImage} />
+
+        <View style={styles.solicitadoInfo}>
+          <Text style={styles.solicitadoProfissional}>{servico.profissional}</Text>
+          <Text style={styles.solicitadoEspecialidade}>{servico.especialidade}</Text>
+          <Text style={styles.solicitadoData}>{servico.data}</Text>
+        </View>
+
+        <View style={getBadgeStyle(servico.status)}>
+          <Ionicons name="checkmark-circle" size={16} color="#fff" />
+          <Text style={styles.badgeText}>{getBadgeText(servico.status)}</Text>
+        </View>
+      </Animated.View>
+    );
+  };
+
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <LinearGradient
-        colors={['#D97904', '#ff8c42']}
-        style={styles.header}
-      >
+      <LinearGradient colors={['#D97904', '#ff8c42']} style={styles.header}>
         <Animated.View
           style={[
             styles.headerContent,
             {
               opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }]
-            }
+              transform: [{ translateY: slideAnim }],
+            },
           ]}
         >
           <TouchableOpacity onPress={() => router.push('/HomeScreen')}>
@@ -247,23 +294,97 @@ export default function HistoryScreen() {
         </Animated.View>
       </LinearGradient>
 
-      {/* Lista de Profissionais */}
       <Animated.View
         style={[
           styles.content,
           {
             opacity: fadeAnim,
-            transform: [{ translateY: slideAnim }]
-          }
+            transform: [{ translateY: slideAnim }],
+          },
         ]}
       >
-        <FlatList
-          data={profissionaisData}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={renderProfessionalCard}
-          contentContainerStyle={styles.listContainer}
-          showsVerticalScrollIndicator={false}
-        />
+        <View style={styles.tabSelector}>
+          <TouchableOpacity
+            style={[styles.tabButton, abaAtiva === 'prestados' && styles.tabButtonActive]}
+            onPress={() => setAbaAtiva('prestados')}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="briefcase-outline"
+              size={20}
+              color={abaAtiva === 'prestados' ? '#fff' : '#D97904'}
+            />
+            <Text
+              style={[styles.tabButtonText, abaAtiva === 'prestados' && styles.tabButtonTextActive]}
+            >
+              Serviços Prestados
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tabButton, abaAtiva === 'solicitados' && styles.tabButtonActive]}
+            onPress={() => setAbaAtiva('solicitados')}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="send-outline"
+              size={20}
+              color={abaAtiva === 'solicitados' ? '#fff' : '#D97904'}
+            />
+            <Text
+              style={[styles.tabButtonText, abaAtiva === 'solicitados' && styles.tabButtonTextActive]}
+            >
+              Serviços Solicitados
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {abaAtiva === 'prestados' ? (
+          <ScrollView
+            style={styles.scrollWrapper}
+            contentContainerStyle={styles.listContainer}
+            showsVerticalScrollIndicator={false}
+          >
+            {(['aprovado', 'pendente', 'rejeitado'] as StatusServico[]).map((status) => {
+              const lista = separarServicosPrestados[status];
+              if (!lista.length) {
+                return null;
+              }
+
+              return (
+                <View key={status} style={styles.statusSection}>
+                  <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
+                  {lista.map((servico) => (
+                    <View key={servico.id} style={styles.cardWrapper}>
+                      {renderServicoPrestado(servico)}
+                    </View>
+                  ))}
+                </View>
+              );
+            })}
+          </ScrollView>
+        ) : (
+          <ScrollView
+            style={styles.scrollWrapper}
+            contentContainerStyle={styles.listContainer}
+            showsVerticalScrollIndicator={false}
+          >
+            {servicosSolicitados.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="leaf-outline" size={42} color="#ccc" />
+                <Text style={styles.emptyTitle}>Nenhum serviço solicitado ainda</Text>
+                <Text style={styles.emptySubtitle}>
+                  Quando você contratar um profissional, ele aparecerá aqui.
+                </Text>
+              </View>
+            ) : (
+              servicosSolicitados.map((servico) => (
+                <View key={servico.id} style={styles.cardWrapper}>
+                  {renderServicoSolicitado(servico)}
+                </View>
+              ))
+            )}
+          </ScrollView>
+        )}
       </Animated.View>
     </View>
   );
@@ -296,38 +417,83 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 20,
   },
+  tabSelector: {
+    flexDirection: 'row',
+    gap: 12,
+    backgroundColor: '#fff',
+    padding: 10,
+    borderRadius: 18,
+    marginBottom: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  tabButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(217, 121, 4, 0.12)',
+  },
+  tabButtonActive: {
+    backgroundColor: '#D97904',
+  },
+  tabButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#D97904',
+  },
+  tabButtonTextActive: {
+    color: '#fff',
+  },
+  scrollWrapper: {
+    flex: 1,
+  },
   listContainer: {
-    paddingBottom: 20,
+    paddingBottom: 40,
+  },
+  statusSection: {
+    marginBottom: 28,
+  },
+  statusTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#333',
+    marginBottom: 16,
+  },
+  cardWrapper: {
+    marginBottom: 14,
   },
   card: {
     flexDirection: 'row',
-    borderRadius: 15,
+    borderRadius: 18,
     padding: 16,
-    marginBottom: 16,
     alignItems: 'flex-start',
+    gap: 14,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 5,
   },
-  cardAtivo: {
+  cardAprovado: {
     backgroundColor: '#fff',
   },
-  cardBloqueado: {
-    backgroundColor: '#dc3545',
-  },
   cardPendente: {
-    backgroundColor: '#ffc107',
+    backgroundColor: '#fff5d6',
+  },
+  cardRejeitado: {
+    backgroundColor: '#f8d7da',
   },
   profileImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 12,
-    marginRight: 16,
+    width: 70,
+    height: 70,
+    borderRadius: 14,
   },
   cardContent: {
     flex: 1,
@@ -341,13 +507,13 @@ const styles = StyleSheet.create({
   },
   nome: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     marginBottom: 8,
   },
-  textBlack: {
+  textDark: {
     color: '#333',
   },
-  textWhite: {
+  textLight: {
     color: '#fff',
   },
   avaliacoesContainer: {
@@ -361,11 +527,14 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     marginRight: 8,
   },
-  dotAtivo: {
-    backgroundColor: '#D97904',
+  dotAprovado: {
+    backgroundColor: '#28a745',
   },
-  dotBloqueado: {
-    backgroundColor: '#fff',
+  dotRejeitado: {
+    backgroundColor: '#dc3545',
+  },
+  dotPendente: {
+    backgroundColor: '#d69c2f',
   },
   avaliacoesText: {
     fontSize: 12,
@@ -376,37 +545,97 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   buttonsContainer: {
-    flexDirection: 'column',
-    gap: 6,
     alignItems: 'flex-end',
+    gap: 10,
   },
-  actionButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 15,
-    width: 85,
+  statusBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  infoButton: {
-    paddingHorizontal: 10,
+    gap: 6,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 15,
-    width: 85,
-    alignItems: 'center',
+    borderRadius: 12,
   },
-  buttonAtivo: {
-    backgroundColor: '#D97904',
+  badgeAprovado: {
+    backgroundColor: '#28a745',
   },
-  buttonBloqueado: {
-    backgroundColor: '#8b0000',
+  badgeRejeitado: {
+    backgroundColor: '#dc3545',
   },
-  buttonPendente: {
-    backgroundColor: '#D97904',
+  badgePendente: {
+    backgroundColor: '#d69c2f',
   },
-  buttonText: {
+  badgeText: {
     color: '#fff',
-    fontSize: 10,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  secondaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+  },
+  secondaryButtonText: {
+    color: '#D97904',
+    fontSize: 12,
     fontWeight: '600',
+  },
+  cardSolicitado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#fff',
+    borderRadius: 18,
+    padding: 16,
+    gap: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  solicitadoImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 14,
+  },
+  solicitadoInfo: {
+    flex: 1,
+  },
+  solicitadoProfissional: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#333',
+  },
+  solicitadoEspecialidade: {
+    fontSize: 13,
+    color: '#666',
+    marginTop: 4,
+  },
+  solicitadoData: {
+    fontSize: 12,
+    color: '#999',
+    marginTop: 4,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
+    gap: 12,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    color: '#666',
     textAlign: 'center',
+    paddingHorizontal: 24,
   },
 });

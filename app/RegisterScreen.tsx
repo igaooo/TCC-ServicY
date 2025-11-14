@@ -3,24 +3,35 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
+    ActivityIndicator,
     Alert,
     Image,
+    Modal,
+    ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View
 } from 'react-native';
+import { useAuth, useUsuarios } from '../hooks/useFirebase';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { register } = useAuth();
+  const { criarPerfilUsuario } = useUsuarios();
+  const [tipoPessoa, setTipoPessoa] = useState<'fisico' | 'juridico'>('fisico');
+  const [mostrarModalTipo, setMostrarModalTipo] = useState(true);
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [cnpj, setCnpj] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [mostrarConfirmarSenha, setMostrarConfirmarSenha] = useState(false);
   const [aceitouTermos, setAceitouTermos] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [forcaSenha, setForcaSenha] = useState({
     score: 0,
     label: '',
@@ -66,55 +77,310 @@ export default function RegisterScreen() {
     setForcaSenha(calcularForcaSenha(text));
   };
 
-  const handleRegister = () => {
+  // Função para formatar CPF
+  const formatarCPF = (text: string) => {
+    // Remove tudo que não é dígito
+    const apenasNumeros = text.replace(/\D/g, '');
+    
+    // Limita a 11 dígitos
+    const cpfLimitado = apenasNumeros.slice(0, 11);
+    
+    // Aplica a máscara
+    if (cpfLimitado.length <= 3) {
+      return cpfLimitado;
+    } else if (cpfLimitado.length <= 6) {
+      return `${cpfLimitado.slice(0, 3)}.${cpfLimitado.slice(3)}`;
+    } else if (cpfLimitado.length <= 9) {
+      return `${cpfLimitado.slice(0, 3)}.${cpfLimitado.slice(3, 6)}.${cpfLimitado.slice(6)}`;
+    } else {
+      return `${cpfLimitado.slice(0, 3)}.${cpfLimitado.slice(3, 6)}.${cpfLimitado.slice(6, 9)}-${cpfLimitado.slice(9, 11)}`;
+    }
+  };
+
+  // Função para validar CPF
+  const validarCPF = (cpf: string): boolean => {
+    // Remove formatação
+    const cpfLimpo = cpf.replace(/\D/g, '');
+    
+    // Verifica se tem 11 dígitos
+    if (cpfLimpo.length !== 11) return false;
+    
+    // Verifica se todos os dígitos são iguais
+    if (/^(\d)\1{10}$/.test(cpfLimpo)) return false;
+    
+    // Validação dos dígitos verificadores
+    let soma = 0;
+    let resto;
+    
+    for (let i = 1; i <= 9; i++) {
+      soma += parseInt(cpfLimpo.substring(i - 1, i)) * (11 - i);
+    }
+    
+    resto = (soma * 10) % 11;
+    if (resto === 10 || resto === 11) resto = 0;
+    if (resto !== parseInt(cpfLimpo.substring(9, 10))) return false;
+    
+    soma = 0;
+    for (let i = 1; i <= 10; i++) {
+      soma += parseInt(cpfLimpo.substring(i - 1, i)) * (12 - i);
+    }
+    
+    resto = (soma * 10) % 11;
+    if (resto === 10 || resto === 11) resto = 0;
+    if (resto !== parseInt(cpfLimpo.substring(10, 11))) return false;
+    
+    return true;
+  };
+
+  const handleCpfChange = (text: string) => {
+    const cpfFormatado = formatarCPF(text);
+    setCpf(cpfFormatado);
+  };
+
+  // Função para formatar CNPJ
+  const formatarCNPJ = (text: string) => {
+    // Remove tudo que não é dígito
+    const apenasNumeros = text.replace(/\D/g, '');
+    
+    // Limita a 14 dígitos
+    const cnpjLimitado = apenasNumeros.slice(0, 14);
+    
+    // Aplica a máscara
+    if (cnpjLimitado.length <= 2) {
+      return cnpjLimitado;
+    } else if (cnpjLimitado.length <= 5) {
+      return `${cnpjLimitado.slice(0, 2)}.${cnpjLimitado.slice(2)}`;
+    } else if (cnpjLimitado.length <= 8) {
+      return `${cnpjLimitado.slice(0, 2)}.${cnpjLimitado.slice(2, 5)}.${cnpjLimitado.slice(5)}`;
+    } else if (cnpjLimitado.length <= 12) {
+      return `${cnpjLimitado.slice(0, 2)}.${cnpjLimitado.slice(2, 5)}.${cnpjLimitado.slice(5, 8)}/${cnpjLimitado.slice(8)}`;
+    } else {
+      return `${cnpjLimitado.slice(0, 2)}.${cnpjLimitado.slice(2, 5)}.${cnpjLimitado.slice(5, 8)}/${cnpjLimitado.slice(8, 12)}-${cnpjLimitado.slice(12, 14)}`;
+    }
+  };
+
+  // Função para validar CNPJ
+  const validarCNPJ = (cnpj: string): boolean => {
+    // Remove formatação
+    const cnpjLimpo = cnpj.replace(/\D/g, '');
+    
+    // Verifica se tem 14 dígitos
+    if (cnpjLimpo.length !== 14) return false;
+    
+    // Verifica se todos os dígitos são iguais
+    if (/^(\d)\1{13}$/.test(cnpjLimpo)) return false;
+    
+    // Validação dos dígitos verificadores
+    let tamanho = cnpjLimpo.length - 2;
+    let numeros = cnpjLimpo.substring(0, tamanho);
+    const digitos = cnpjLimpo.substring(tamanho);
+    let soma = 0;
+    let pos = tamanho - 7;
+    
+    for (let i = tamanho; i >= 1; i--) {
+      soma += parseInt(numeros.charAt(tamanho - i)) * pos--;
+      if (pos < 2) pos = 9;
+    }
+    
+    let resultado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+    if (resultado !== parseInt(digitos.charAt(0))) return false;
+    
+    tamanho = tamanho + 1;
+    numeros = cnpjLimpo.substring(0, tamanho);
+    soma = 0;
+    pos = tamanho - 7;
+    
+    for (let i = tamanho; i >= 1; i--) {
+      soma += parseInt(numeros.charAt(tamanho - i)) * pos--;
+      if (pos < 2) pos = 9;
+    }
+    
+    resultado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+    if (resultado !== parseInt(digitos.charAt(1))) return false;
+    
+    return true;
+  };
+
+  const handleCnpjChange = (text: string) => {
+    const cnpjFormatado = formatarCNPJ(text);
+    setCnpj(cnpjFormatado);
+  };
+
+  const handleSelecionarTipo = (tipo: 'fisico' | 'juridico') => {
+    setTipoPessoa(tipo);
+    setMostrarModalTipo(false);
+    // Limpa os campos quando muda o tipo
+    setCpf('');
+    setCnpj('');
+  };
+
+  const handleRegister = async () => {
     if (!nome || !email || !senha || !confirmarSenha) {
-      Alert.alert('Preencha todos os campos.');
+      Alert.alert('Erro', 'Preencha todos os campos.');
       return;
     }
 
+    if (tipoPessoa === 'fisico') {
+      if (!cpf) {
+        Alert.alert('Erro', 'Preencha o CPF.');
+        return;
+      }
+      if (!validarCPF(cpf)) {
+        Alert.alert('Erro', 'CPF inválido. Por favor, verifique o CPF digitado.');
+        return;
+      }
+    } else {
+      if (!cnpj) {
+        Alert.alert('Erro', 'Preencha o CNPJ.');
+        return;
+      }
+      if (!validarCNPJ(cnpj)) {
+        Alert.alert('Erro', 'CNPJ inválido. Por favor, verifique o CNPJ digitado.');
+        return;
+      }
+    }
+
     if (senha !== confirmarSenha) {
-      Alert.alert('As senhas não coincidem.');
+      Alert.alert('Erro', 'As senhas não coincidem.');
       return;
     }
 
     if (forcaSenha.score < 3) {
-      Alert.alert('A senha é muito fraca. Use pelo menos 8 caracteres com letras maiúsculas, minúsculas e números.');
+      Alert.alert('Erro', 'A senha é muito fraca. Use pelo menos 8 caracteres com letras maiúsculas, minúsculas e números.');
       return;
     }
 
     if (!aceitouTermos) {
-      Alert.alert('Você precisa aceitar os termos de uso.');
+      Alert.alert('Erro', 'Você precisa aceitar os termos de uso.');
       return;
     }
 
-    // Aqui você colocará a lógica real de registro com Firebase futuramente
-    Alert.alert('Cadastro realizado com sucesso!');
+    setIsLoading(true);
+
+    try {
+      // Registrar usuário no Firebase Auth
+      const resultadoAuth = await register(email, senha, nome);
+      
+      if (resultadoAuth.success && resultadoAuth.user) {
+        // Criar perfil do usuário no Firestore
+        const dadosUsuario = {
+          nome,
+          email,
+          tipoPessoa,
+          ...(tipoPessoa === 'fisico' 
+            ? { cpf: cpf.replace(/\D/g, '') } 
+            : { cnpj: cnpj.replace(/\D/g, '') }
+          ),
+          telefone: '',
+          endereco: '',
+          cidade: '',
+          estado: '',
+          fotoPerfil: '',
+          atualizadoEm: new Date()
+        };
+
+        const resultadoPerfil = await criarPerfilUsuario(resultadoAuth.user.uid, dadosUsuario);
+        
+        if (resultadoPerfil.success) {
+          Alert.alert('Sucesso', 'Cadastro realizado com sucesso!', [
+            { text: 'OK', onPress: () => router.replace('/(tabs)') }
+          ]);
+        } else {
+          Alert.alert('Aviso', 'Usuário criado, mas houve erro ao criar o perfil: ' + resultadoPerfil.error);
+        }
+      } else {
+        Alert.alert('Erro', resultadoAuth.error || 'Erro ao criar usuário');
+      }
+    } catch (error) {
+      Alert.alert('Erro', 'Erro inesperado ao criar conta');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <LinearGradient colors={['#fff', '#fef3eb']} style={styles.container}>
-      <View style={styles.logoContainer}>
-        <Image
-          source={require('../assets/Logo.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-      </View>
-      
-      <View style={styles.header}>
-        <Text style={styles.titulo}>Criar Conta</Text>
-        <Text style={styles.subtitulo}>
-          Preencha os dados abaixo para criar sua conta
-        </Text>
-      </View>
+      <Modal
+        visible={mostrarModalTipo}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => {}}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.tabContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.tab,
+                  tipoPessoa === 'fisico' && styles.tabActive
+                ]}
+                onPress={() => handleSelecionarTipo('fisico')}
+              >
+                <Text style={[
+                  styles.tabText,
+                  tipoPessoa === 'fisico' && styles.tabTextActive
+                ]}>
+                  Físico
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.tab,
+                  tipoPessoa === 'juridico' && styles.tabActive
+                ]}
+                onPress={() => handleSelecionarTipo('juridico')}
+              >
+                <Text style={[
+                  styles.tabText,
+                  tipoPessoa === 'juridico' && styles.tabTextActive
+                ]}>
+                  Jurídico
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Digite seu nome"
-        placeholderTextColor="#999"
-        value={nome}
-        onChangeText={setNome}
-      />
+      <ScrollView 
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.logoContainer}>
+          <Image
+            source={require('../assets/Logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </View>
+        
+        <View style={styles.header}>
+          <View style={styles.headerTop}>
+            <Text style={styles.titulo}>Criar Conta</Text>
+            <TouchableOpacity 
+              onPress={() => setMostrarModalTipo(true)}
+              style={styles.botaoAlterarTipo}
+              disabled={isLoading}
+            >
+              <Text style={styles.botaoAlterarTipoTexto}>
+                {tipoPessoa === 'fisico' ? 'Físico' : 'Jurídico'}
+              </Text>
+              <Ionicons name="chevron-down" size={16} color="#D97904" />
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.subtitulo}>
+            Preencha os dados abaixo para criar sua conta
+          </Text>
+        </View>
+
+        <TextInput
+          style={styles.input}
+          placeholder={tipoPessoa === 'fisico' ? "Digite seu nome" : "Digite o nome da empresa"}
+          placeholderTextColor="#999"
+          value={nome}
+          onChangeText={setNome}
+          editable={!isLoading}
+        />
 
       <TextInput
         style={styles.input}
@@ -124,7 +390,32 @@ export default function RegisterScreen() {
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
+        editable={!isLoading}
       />
+
+      {tipoPessoa === 'fisico' ? (
+        <TextInput
+          style={styles.input}
+          placeholder="Digite seu CPF"
+          placeholderTextColor="#999"
+          value={cpf}
+          onChangeText={handleCpfChange}
+          keyboardType="numeric"
+          maxLength={14}
+          editable={!isLoading}
+        />
+      ) : (
+        <TextInput
+          style={styles.input}
+          placeholder="Digite o CNPJ"
+          placeholderTextColor="#999"
+          value={cnpj}
+          onChangeText={handleCnpjChange}
+          keyboardType="numeric"
+          maxLength={18}
+          editable={!isLoading}
+        />
+      )}
 
       <View style={styles.senhaContainer}>
         <TextInput
@@ -134,8 +425,12 @@ export default function RegisterScreen() {
           secureTextEntry={!mostrarSenha}
           value={senha}
           onChangeText={handleSenhaChange}
+          editable={!isLoading}
         />
-        <TouchableOpacity onPress={() => setMostrarSenha(!mostrarSenha)}>
+        <TouchableOpacity 
+          onPress={() => setMostrarSenha(!mostrarSenha)}
+          disabled={isLoading}
+        >
           <Ionicons 
             name={mostrarSenha ? 'eye-off' : 'eye'} 
             size={20} 
@@ -173,8 +468,12 @@ export default function RegisterScreen() {
           secureTextEntry={!mostrarConfirmarSenha}
           value={confirmarSenha}
           onChangeText={setConfirmarSenha}
+          editable={!isLoading}
         />
-        <TouchableOpacity onPress={() => setMostrarConfirmarSenha(!mostrarConfirmarSenha)}>
+        <TouchableOpacity 
+          onPress={() => setMostrarConfirmarSenha(!mostrarConfirmarSenha)}
+          disabled={isLoading}
+        >
           <Ionicons 
             name={mostrarConfirmarSenha ? 'eye-off' : 'eye'} 
             size={20} 
@@ -203,6 +502,7 @@ export default function RegisterScreen() {
       <TouchableOpacity
         style={styles.termosContainer}
         onPress={() => setAceitouTermos(!aceitouTermos)}
+        disabled={isLoading}
       >
         <View style={styles.checkbox}>
           {aceitouTermos && <View style={styles.checkboxMarcado} />}
@@ -212,13 +512,22 @@ export default function RegisterScreen() {
         </Text>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.botaoCadastro} onPress={handleRegister}>
-        <Text style={styles.botaoTexto}>Registrar-se</Text>
+      <TouchableOpacity 
+        style={[styles.botaoCadastro, isLoading && styles.botaoCadastroDisabled]} 
+        onPress={handleRegister}
+        disabled={isLoading}
+      >
+        {isLoading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.botaoTexto}>Registrar-se</Text>
+        )}
       </TouchableOpacity>
 
-      <TouchableOpacity onPress={() => router.replace('/LoginScreen')}>
-        <Text style={styles.voltarLogin}>Já tem uma conta? Conecte-se</Text>
-      </TouchableOpacity>
+        <TouchableOpacity onPress={() => router.replace('/LoginScreen')}>
+          <Text style={styles.voltarLogin}>Já tem uma conta? Conecte-se</Text>
+        </TouchableOpacity>
+      </ScrollView>
     </LinearGradient>
   );
 }
@@ -226,8 +535,56 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  scrollContent: {
     padding: 24,
+    paddingBottom: 40,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 20,
+    width: '85%',
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#f0f0f0',
+    borderRadius: 12,
+    padding: 4,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabActive: {
+    backgroundColor: '#D97904',
+  },
+  tabText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#666',
+  },
+  tabTextActive: {
+    color: '#fff',
   },
   logoContainer: {
     alignItems: 'center',
@@ -241,12 +598,35 @@ const styles = StyleSheet.create({
     marginBottom: 40,
     alignItems: 'center',
   },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    marginBottom: 8,
+    gap: 12,
+  },
   titulo: {
     fontSize: 28,
     fontWeight: 'bold',
     textAlign: 'center',
-    marginBottom: 8,
     color: '#333',
+  },
+  botaoAlterarTipo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#D97904',
+    gap: 4,
+  },
+  botaoAlterarTipoTexto: {
+    color: '#D97904',
+    fontSize: 14,
+    fontWeight: '600',
   },
   subtitulo: {
     textAlign: 'center',
@@ -378,6 +758,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 5,
     elevation: 4,
+  },
+  botaoCadastroDisabled: {
+    backgroundColor: '#ccc',
+    shadowOpacity: 0,
+    elevation: 0,
   },
   botaoTexto: {
     color: '#fff',

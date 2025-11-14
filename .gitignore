@@ -33,6 +33,9 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Firebase config (proteção de dados sensíveis)
+config/environment.ts
+
 # typescript
 *.tsbuildinfo
 

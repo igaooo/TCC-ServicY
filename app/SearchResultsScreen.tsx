@@ -1,18 +1,20 @@
 import { AntDesign, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
-  FlatList,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    Alert,
+    Animated,
+    FlatList,
+    Image,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from 'react-native';
 
 const profissionais = [
@@ -22,9 +24,8 @@ const profissionais = [
     experiencia: '7 anos de experiência',
     especialidade: 'Eletricista',
     imagem: require('../assets/eletricista1.jpg'),
-    avaliacao: '87%',
     avaliacoes: '69 Avaliações',
-    nota: 4,
+    nota: 4.3,
     favorito: true,
   },
   {
@@ -33,9 +34,8 @@ const profissionais = [
     experiencia: '9 anos de experiência',
     especialidade: 'Eletricista',
     imagem: require('../assets/eletricista2.jpg'),
-    avaliacao: '74%',
     avaliacoes: '78 Avaliações',
-    nota: 4,
+    nota: 3.7,
     favorito: false,
   },
   {
@@ -44,9 +44,8 @@ const profissionais = [
     experiencia: '5 anos de experiência',
     especialidade: 'Eletricista',
     imagem: require('../assets/eletricista3.jpg'),
-    avaliacao: '59%',
     avaliacoes: '86 Avaliações',
-    nota: 3,
+    nota: 2.9,
     favorito: true,
   },
   {
@@ -55,22 +54,42 @@ const profissionais = [
     experiencia: '6 anos de experiência',
     especialidade: 'Eletricista',
     imagem: require('../assets/eletricista4.jpg'),
-    avaliacao: '65%',
     avaliacoes: '92 Avaliações',
-    nota: 5,
+    nota: 3.2,
     favorito: false,
   },
 ];
 
 export default function SearchResultsScreen() {
-  const [busca, setBusca] = useState('Eletricista');
+  const params = useLocalSearchParams();
+  const termoInicial = (params.termo as string) || 'Eletricista';
+  const [busca, setBusca] = useState(termoInicial);
   const [favoritos, setFavoritos] = useState<number[]>([1, 3]); // IDs dos favoritos
-  // Estados preparados para Firebase
-  // const [filtros, setFiltros] = useState({
-  //   ordenacao: 'relevancia', // relevancia, avaliacao, preco
-  //   disponibilidade: 'todos', // todos, disponivel, ocupado
-  // });
+  const [ordenacaoAscendente, setOrdenacaoAscendente] = useState(true); // true = melhor para pior, false = pior para melhor
+  const [mostrarModalCompartilhamento, setMostrarModalCompartilhamento] = useState(false);
+  const [aceitouCompartilhamento, setAceitouCompartilhamento] = useState(false);
+  const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
   const router = useRouter();
+
+  // Atualizar busca quando os parâmetros mudarem
+  React.useEffect(() => {
+    if (params.termo) {
+      setBusca(params.termo as string);
+    }
+  }, [params.termo]);
+
+  // Ordenar profissionais por nota usando useMemo
+  const profissionaisOrdenados = useMemo(() => {
+    return [...profissionais].sort((a, b) => {
+      if (ordenacaoAscendente) {
+        // Melhor para pior (maior para menor)
+        return b.nota - a.nota;
+      } else {
+        // Pior para melhor (menor para maior)
+        return a.nota - b.nota;
+      }
+    });
+  }, [ordenacaoAscendente]);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -94,7 +113,7 @@ export default function SearchResultsScreen() {
     ]).start();
 
     // Inicializar animações dos cards
-    profissionais.forEach((prof, index) => {
+    profissionaisOrdenados.forEach((prof, index) => {
       if (!cardAnimations[prof.id]) {
         cardAnimations[prof.id] = new Animated.Value(0);
       }
@@ -105,7 +124,7 @@ export default function SearchResultsScreen() {
         useNativeDriver: true,
       }).start();
     });
-  }, [fadeAnim, slideAnim, cardAnimations]);
+  }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente]);
 
   const toggleFavorito = (id: number) => {
     // Animação do coração
@@ -159,11 +178,50 @@ export default function SearchResultsScreen() {
         useNativeDriver: true,
       }),
     ]).start(() => {
-      router.push({
-        pathname: '/ContactRequestScreen',
-        params: { profissionalId: item.id.toString() },
-      });
+      // Abrir modal de compartilhamento de dados
+      setProfissionalSelecionado(item);
+      setAceitouCompartilhamento(false);
+      setMostrarModalCompartilhamento(true);
     });
+  };
+
+  const handleConfirmarCompartilhamento = () => {
+    if (!aceitouCompartilhamento) {
+      Alert.alert('Atenção', 'Você precisa aceitar o compartilhamento de dados para continuar.');
+      return;
+    }
+
+    if (!profissionalSelecionado) return;
+
+    setMostrarModalCompartilhamento(false);
+    
+    // Passar todos os dados do profissional como parâmetros
+    router.push({
+      pathname: '/ContactRequestScreen',
+      params: {
+        profissionalId: profissionalSelecionado.id.toString(),
+        nome: profissionalSelecionado.nome,
+        especialidade: profissionalSelecionado.especialidade,
+        avaliacao: profissionalSelecionado.avaliacao,
+        nota: profissionalSelecionado.nota.toString(),
+        // Para imagem, vamos passar apenas o ID e resolver na tela de destino
+        imagemId: profissionalSelecionado.id.toString(),
+      },
+    });
+
+    // Limpar estado
+    setProfissionalSelecionado(null);
+    setAceitouCompartilhamento(false);
+  };
+
+  const handleCancelarCompartilhamento = () => {
+    setMostrarModalCompartilhamento(false);
+    setProfissionalSelecionado(null);
+    setAceitouCompartilhamento(false);
+  };
+
+  const handleOrdenarPorAvaliacao = () => {
+    setOrdenacaoAscendente(!ordenacaoAscendente);
   };
 
   return (
@@ -210,24 +268,25 @@ export default function SearchResultsScreen() {
           </View>
         </Animated.View>
 
-        {/* Filtros */}
+        {/* Ordenação */}
         <View style={styles.filtersContainer}>
-          <Text style={styles.resultsCount}>{profissionais.length} profissionais encontrados</Text>
-          <View style={styles.filterButtons}>
-            <TouchableOpacity style={styles.filterButton}>
-              <Ionicons name="options-outline" size={16} color="#D97904" />
-              <Text style={styles.filterText}>Filtros</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.filterButton}>
-              <Ionicons name="swap-vertical-outline" size={16} color="#D97904" />
-              <Text style={styles.filterText}>Ordenar</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.resultsCount}>{profissionaisOrdenados.length} profissionais encontrados</Text>
+          <TouchableOpacity 
+            style={styles.filterButton}
+            onPress={handleOrdenarPorAvaliacao}
+          >
+            <Ionicons 
+              name={ordenacaoAscendente ? "arrow-down-outline" : "arrow-up-outline"} 
+              size={16} 
+              color="#D97904" 
+            />
+            <Text style={styles.filterText}>Ordenar por Avaliação</Text>
+          </TouchableOpacity>
         </View>
       </Animated.View>
 
       <FlatList
-        data={profissionais}
+        data={profissionaisOrdenados}
         keyExtractor={(item) => item.id.toString()}
         contentContainerStyle={styles.listContainer}
         showsVerticalScrollIndicator={false}
@@ -277,7 +336,7 @@ export default function SearchResultsScreen() {
               <View style={styles.ratingRow}>
                 <View style={styles.ratingItem}>
                   <Ionicons name="star" size={14} color="#FFD700" />
-                  <Text style={styles.ratingText}>{item.avaliacao}</Text>
+                  <Text style={styles.ratingText}>{item.nota.toFixed(1)}</Text>
                 </View>
                 <View style={styles.ratingItem}>
                   <Ionicons name="people" size={14} color="#666" />
@@ -286,9 +345,12 @@ export default function SearchResultsScreen() {
               </View>
               <View style={styles.bottomRow}>
                 <View style={styles.stars}>
-                  {Array.from({ length: item.nota }).map((_, i) => (
+                  {Array.from({ length: Math.floor(item.nota) }).map((_, i) => (
                     <Ionicons key={i} name="star" size={14} color="#FFD700" />
                   ))}
+                  {item.nota % 1 >= 0.5 && Math.floor(item.nota) < 5 && (
+                    <Ionicons name="star-half" size={14} color="#FFD700" />
+                  )}
                 </View>
                 <TouchableOpacity
                   style={styles.button}
@@ -302,6 +364,64 @@ export default function SearchResultsScreen() {
           );
         }}
         />
+
+      {/* Modal de Compartilhamento de Dados */}
+      <Modal
+        visible={mostrarModalCompartilhamento}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={handleCancelarCompartilhamento}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Ionicons name="information-circle" size={32} color="#D97904" />
+              <Text style={styles.modalTitle}>Compartilhamento de Dados</Text>
+            </View>
+            
+            <Text style={styles.modalText}>
+              Para solicitar contato com o profissional, é necessário compartilhar seus dados de contato (nome, telefone e e-mail) para que ele possa entrar em contato com você.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.checkboxContainer}
+              onPress={() => setAceitouCompartilhamento(!aceitouCompartilhamento)}
+            >
+              <View style={[
+                styles.checkbox,
+                aceitouCompartilhamento && styles.checkboxChecked
+              ]}>
+                {aceitouCompartilhamento && (
+                  <Ionicons name="checkmark" size={16} color="#fff" />
+                )}
+              </View>
+              <Text style={styles.checkboxText}>
+                Aceito compartilhar meus dados com o profissional
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonCancel]}
+                onPress={handleCancelarCompartilhamento}
+              >
+                <Text style={styles.modalButtonCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalButton,
+                  styles.modalButtonConfirm,
+                  !aceitouCompartilhamento && styles.modalButtonDisabled
+                ]}
+                onPress={handleConfirmarCompartilhamento}
+                disabled={!aceitouCompartilhamento}
+              >
+                <Text style={styles.modalButtonConfirmText}>Continuar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -326,7 +446,7 @@ const styles = StyleSheet.create({
   },
   searchSection: {
     paddingHorizontal: 20,
-    paddingVertical: 20,
+    paddingVertical: 24,
     backgroundColor: '#fff',
     borderBottomLeftRadius: 25,
     borderBottomRightRadius: 25,
@@ -348,7 +468,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderWidth: 2,
     borderColor: '#e9ecef',
-    marginBottom: 15,
+    marginBottom: 20,
   },
   searchIcon: {
     marginRight: 12,
@@ -362,22 +482,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 8,
   },
   resultsCount: {
     fontSize: 14,
     color: '#666',
     fontWeight: '500',
-  },
-  filterButtons: {
-    flexDirection: 'row',
-    gap: 12,
+    flex: 1,
   },
   filterButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#f8f9fa',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#D97904',
@@ -500,5 +618,114 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 14,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  modalHeader: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  modalText: {
+    fontSize: 15,
+    color: '#666',
+    lineHeight: 22,
+    marginBottom: 24,
+    textAlign: 'center',
+  },
+  checkboxContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 24,
+    paddingVertical: 8,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#D97904',
+    backgroundColor: 'transparent',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+    marginTop: 2,
+  },
+  checkboxChecked: {
+    backgroundColor: '#D97904',
+  },
+  checkboxText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#555',
+    lineHeight: 20,
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalButtonCancel: {
+    backgroundColor: '#f0f0f0',
+    borderWidth: 1,
+    borderColor: '#ddd',
+  },
+  modalButtonConfirm: {
+    backgroundColor: '#D97904',
+    shadowColor: '#D97904',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  modalButtonDisabled: {
+    backgroundColor: '#ccc',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  modalButtonCancelText: {
+    color: '#666',
+    fontWeight: '600',
+    fontSize: 16,
+  },
+  modalButtonConfirmText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 16,
   },
 });

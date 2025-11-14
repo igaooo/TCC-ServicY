@@ -3,6 +3,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
+    ActivityIndicator,
+    Alert,
     Image,
     StyleSheet,
     Text,
@@ -10,14 +12,49 @@ import {
     TouchableOpacity,
     View
 } from 'react-native';
+import { useAuth } from '../hooks/useFirebase';
 import ForgotPasswordModal from './ForgotPasswordModal';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { login, isInitialized } = useAuth();
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleLogin = async () => {
+    // Modo de teste: se Firebase não está inicializado, permite entrar mesmo assim
+    if (!isInitialized) {
+      // Vai direto para HomeScreen em modo teste
+      router.replace('/HomeScreen');
+      return;
+    }
+
+    if (!email || !senha) {
+      Alert.alert('Erro', 'Por favor, preencha todos os campos');
+      return;
+    }
+
+    setIsLoading(true);
+    
+    try {
+      const resultado = await login(email, senha);
+      
+      if (resultado.success) {
+        Alert.alert('Sucesso', 'Login realizado com sucesso!', [
+          { text: 'OK', onPress: () => router.replace('/HomeScreen') }
+        ]);
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao fazer login');
+      }
+    } catch {
+      Alert.alert('Erro', 'Erro inesperado ao fazer login');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <LinearGradient colors={['#fff', '#fef3eb']} style={styles.container}>
@@ -30,7 +67,7 @@ export default function LoginScreen() {
       </View>
       
       <View style={styles.header}>
-        <Text style={styles.titulo}>Bem-vindo de volta</Text>
+        <Text style={styles.titulo}>Bem-vindo</Text>
         <Text style={styles.subtitulo}>
           Entre com sua conta para continuar
         </Text>
@@ -44,6 +81,7 @@ export default function LoginScreen() {
         onChangeText={setEmail}
         autoCapitalize="none"
         keyboardType="email-address"
+        editable={!isLoading}
       />
 
       <View style={styles.senhaContainer}>
@@ -54,8 +92,12 @@ export default function LoginScreen() {
           secureTextEntry={!mostrarSenha}
           value={senha}
           onChangeText={setSenha}
+          editable={!isLoading}
         />
-        <TouchableOpacity onPress={() => setMostrarSenha(!mostrarSenha)}>
+        <TouchableOpacity 
+          onPress={() => setMostrarSenha(!mostrarSenha)}
+          disabled={isLoading}
+        >
           <Ionicons 
             name={mostrarSenha ? 'eye-off' : 'eye'} 
             size={20} 
@@ -65,12 +107,27 @@ export default function LoginScreen() {
       </View>
 
      <TouchableOpacity
-        style={styles.botaoLogin}
-        onPress={() => router.replace('/HomeScreen')} // <-- redireciona para a Home
+        style={[styles.botaoLogin, isLoading && styles.botaoLoginDisabled]}
+        onPress={handleLogin}
+        disabled={isLoading}
         >
-        <Text style={styles.botaoTexto}>Login</Text>
+        {isLoading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.botaoTexto}>
+            {isInitialized ? 'Login' : 'Entrar (Modo Teste)'}
+          </Text>
+        )}
     </TouchableOpacity>
 
+    {!isInitialized && (
+      <TouchableOpacity
+        style={styles.botaoTeste}
+        onPress={() => router.replace('/HomeScreen')}
+      >
+        <Text style={styles.botaoTesteTexto}>Continuar sem login →</Text>
+      </TouchableOpacity>
+    )}
 
       <TouchableOpacity onPress={() => setShowForgotModal(true)}>
         <Text style={styles.esqueceu}>Esqueceu sua senha?</Text>
@@ -176,6 +233,11 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     elevation: 4,
   },
+  botaoLoginDisabled: {
+    backgroundColor: '#ccc',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
   botaoTexto: {
     color: '#fff',
     fontWeight: 'bold',
@@ -193,5 +255,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 16,
     fontWeight: '500',
+  },
+  botaoTeste: {
+    backgroundColor: '#f0f0f0',
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: 'center',
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#ddd',
+  },
+  botaoTesteTexto: {
+    color: '#666',
+    fontWeight: '600',
+    fontSize: 16,
   },
 });
