@@ -18,40 +18,45 @@ import {
 } from 'react-native';
 import { useAuth, useProfissionais } from '../hooks/useFirebase';
 
+// Componente da tela de cadastro de profissional
+// Permite que usuários se cadastrem como profissionais na plataforma
 export default function ProfessionalRegistrationScreen() {
   const router = useRouter();
   const { user, isInitialized, loading: authLoading } = useAuth();
   const { adicionarProfissional } = useProfissionais();
   
+  // Estados dos campos do formulário
   const [profissao, setProfissao] = useState('');
   const [telefone, setTelefone] = useState('');
   const [descricao, setDescricao] = useState('');
   const [salvando, setSalvando] = useState(false);
 
-  // Refs para os campos
+  // Refs para controlar o foco entre campos do formulário
   const profissaoRef = useRef<TextInput>(null);
   const telefoneRef = useRef<TextInput>(null);
   const descricaoRef = useRef<TextInput>(null);
 
-  // Animações
+  // Referências para animações
   const fadeAnim = useRef(new Animated.Value(1)).current;
-  const slideAnim = useRef(new Animated.Value(0)).current;
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
 
+  // Função para fechar o teclado virtual
   const dismissKeyboard = () => {
     Keyboard.dismiss();
   };
 
+  // Efeito que executa animação de entrada ao montar o componente
   useEffect(() => {
-    // Animação de entrada simples
     Animated.timing(fadeAnim, {
       toValue: 1,
       duration: 300,
       useNativeDriver: true,
     }).start();
-  }, []);
+  }, [fadeAnim]);
 
+  // Função principal que salva o cadastro do profissional
   const handleSalvar = async () => {
+    // Validação dos campos obrigatórios
     if (!profissao.trim()) {
       Alert.alert('Erro', 'Por favor, informe sua profissão');
       return;
@@ -62,14 +67,14 @@ export default function ProfessionalRegistrationScreen() {
       return;
     }
 
-    // Validar formato básico de telefone (deve ter pelo menos 10 dígitos)
+    // Validação de formato básico de telefone (mínimo 10 dígitos)
     const telefoneLimpo = telefone.replace(/\D/g, '');
     if (telefoneLimpo.length < 10) {
       Alert.alert('Erro', 'Por favor, informe um telefone válido (mínimo 10 dígitos)');
       return;
     }
 
-    // Verificar se Firebase está inicializado
+    // Verifica se Firebase está inicializado
     if (!isInitialized) {
       Alert.alert(
         'Firebase Desabilitado',
@@ -86,7 +91,7 @@ export default function ProfessionalRegistrationScreen() {
 
     setSalvando(true);
 
-    // Animação do botão
+    // Animação visual do botão
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
         toValue: 0.95,
@@ -101,13 +106,14 @@ export default function ProfessionalRegistrationScreen() {
     ]).start();
 
     try {
+      // Prepara os dados do profissional para salvar no Firebase
       const dadosProfissional = {
         userId: user.uid,
         nome: user.displayName || 'Profissional',
         email: user.email || '',
         especialidade: profissao.trim(),
         categoria: profissao.trim().toLowerCase(),
-        precoHora: 0, // Mantido para compatibilidade, mas não é mais usado
+        precoHora: 0, // Mantido para compatibilidade
         avaliacao: 0,
         imagem: '',
         telefone: telefone.trim(),
@@ -120,6 +126,7 @@ export default function ProfessionalRegistrationScreen() {
         atualizadoEm: new Date()
       };
 
+      // Salva no Firebase
       const resultado = await adicionarProfissional(dadosProfissional);
       
       if (resultado.success) {
@@ -136,7 +143,7 @@ export default function ProfessionalRegistrationScreen() {
       } else {
         Alert.alert('Erro', resultado.error || 'Erro ao salvar dados do profissional');
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Erro', 'Erro inesperado ao salvar dados');
     } finally {
       setSalvando(false);

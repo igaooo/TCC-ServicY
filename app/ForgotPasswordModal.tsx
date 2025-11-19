@@ -17,19 +17,22 @@ interface ForgotPasswordModalProps {
   onClose: () => void;
 }
 
+// Componente modal para recuperação de senha
+// Implementa um fluxo em 3 etapas: email, código e nova senha
 export default function ForgotPasswordModal({ visible, onClose }: ForgotPasswordModalProps) {
+  // Estado que controla qual etapa do fluxo está sendo exibida (1, 2 ou 3)
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState(['', '', '', '']);
+  const [code, setCode] = useState(['', '', '', '']); // Array para os 4 dígitos do código
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   
-  // Animações
+  // Referências para animações do modal
   const fadeAnim = useState(new Animated.Value(0))[0];
   const slideAnim = useState(new Animated.Value(300))[0];
   const contentFadeAnim = useState(new Animated.Value(1))[0];
 
-  // Efeito para animar quando o modal aparece/desaparece
+  // Efeito que anima o modal quando aparece ou desaparece
   useEffect(() => {
     if (visible) {
       // Animação de entrada
@@ -62,8 +65,9 @@ export default function ForgotPasswordModal({ visible, onClose }: ForgotPassword
     }
   }, [visible]);
 
+  // Função que fecha o modal e reseta todos os estados
   const handleClose = () => {
-    // Reset do modal quando fechar
+    // Reset completo: volta para a primeira etapa e limpa campos
     setStep(1);
     setEmail('');
     setCode(['', '', '', '']);
@@ -72,9 +76,10 @@ export default function ForgotPasswordModal({ visible, onClose }: ForgotPassword
     onClose();
   };
 
+  // Função que avança para a próxima etapa do fluxo
   const handleNext = () => {
     if (step < 3) {
-      // Animação suave para mudança de passo
+      // Animação de transição entre etapas
       Animated.sequence([
         Animated.timing(contentFadeAnim, {
           toValue: 0,
@@ -88,14 +93,17 @@ export default function ForgotPasswordModal({ visible, onClose }: ForgotPassword
         }),
       ]).start();
       
+      // Avança para a próxima etapa após animação
       setTimeout(() => {
         setStep(step + 1);
       }, 150);
     } else {
-      handleClose(); // lógica de redefinição futura
+      // Na última etapa, fecha o modal (lógica de redefinição seria implementada aqui)
+      handleClose();
     }
   };
 
+  // Função que renderiza o conteúdo específico de cada etapa
   const renderStepContent = () => {
     switch (step) {
       case 1:

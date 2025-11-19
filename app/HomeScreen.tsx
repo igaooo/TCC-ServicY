@@ -22,18 +22,29 @@ import { useAuth, useProfissionais, useUsuarios, useSolicitacoes } from '../hook
 
 const { height: screenHeight } = Dimensions.get('window');
 
+// Componente principal da tela inicial
+// Exibe profissionais populares, categorias e permite busca
 export default function HomeScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { profissionais, buscarProfissionais, loading: profissionaisLoading } = useProfissionais();
   const { buscarPerfilUsuario } = useUsuarios();
+  
+  // Estado para o termo de busca digitado pelo usuário
   const [termoPesquisa, setTermoPesquisa] = useState('');
+  
+  // Estado para controlar a visibilidade do menu de perfil
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  
+  // Estado com os dados do usuário logado
   const [usuarioData, setUsuarioData] = useState<any>(null);
+  
+  // Estados para controlar os modais de notificações e compartilhamento
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [showShareDataModal, setShowShareDataModal] = useState(false);
   const [shareDataConsent, setShareDataConsent] = useState(false);
   const [solicitacaoSelecionada, setSolicitacaoSelecionada] = useState<any>(null);
+  
   const { atualizarStatusSolicitacao } = useSolicitacoes();
   
   // Dados mockados de solicitações pendentes
@@ -84,14 +95,13 @@ export default function HomeScreen() {
   const notificationScaleAnim = useRef(new Animated.Value(1)).current;
   const notificationModalAnim = useRef(new Animated.Value(0)).current;
 
+  // Função que carrega a lista de profissionais do Firebase
   const carregarProfissionais = useCallback(async () => {
-    // Removido o Alert para não interromper os testes quando Firebase está desabilitado
+    // Busca até 10 profissionais
     await buscarProfissionais(undefined, 10);
-    // if (!resultado.success) {
-    //   Alert.alert('Erro', 'Não foi possível carregar os profissionais: ' + resultado.error);
-    // }
   }, [buscarProfissionais]);
 
+  // Função que carrega os dados do perfil do usuário logado
   const carregarDadosUsuario = useCallback(async () => {
     if (!user) {
       setUsuarioData(null);
@@ -99,18 +109,19 @@ export default function HomeScreen() {
     }
 
     try {
+      // Busca o perfil completo no Firestore
       const resultado = await buscarPerfilUsuario(user.uid);
       if (resultado.success && resultado.data) {
         setUsuarioData(resultado.data);
       } else {
-        // Se não encontrar dados no Firestore, usar dados do Firebase Auth
+        // Fallback: usa dados do Firebase Auth se não encontrar no Firestore
         setUsuarioData({
           nome: user.displayName || 'Usuário',
           email: user.email || ''
         });
       }
     } catch {
-      // Fallback para dados do Firebase Auth
+      // Fallback para dados do Firebase Auth em caso de erro
       setUsuarioData({
         nome: user.displayName || 'Usuário',
         email: user.email || ''
@@ -118,12 +129,13 @@ export default function HomeScreen() {
     }
   }, [user, buscarPerfilUsuario]);
 
-  // Carregar profissionais e dados do usuário quando o componente montar
+  // Carrega profissionais e dados do usuário quando o componente montar
   useEffect(() => {
     carregarProfissionais();
     carregarDadosUsuario();
   }, [carregarProfissionais, carregarDadosUsuario]);
 
+  // Função que realiza o logout do usuário
   const handleLogout = async () => {
     const resultado = await logout();
     if (resultado.success) {
@@ -133,11 +145,12 @@ export default function HomeScreen() {
     }
   };
 
+  // Navega para a tela de cadastro de profissional
   const handleSejaProfissional = () => {
     router.push('/ProfessionalRegistrationScreen');
   };
 
-  // Usar dados do Firebase ou dados estáticos como fallback
+  // Memoiza a lista de profissionais populares, usando dados do Firebase ou fallback estático
   const profissionaisPopulares = useMemo(() => {
     if (profissionais.length > 0) {
       return profissionais.map(prof => ({
@@ -203,8 +216,9 @@ export default function HomeScreen() {
     });
   }, [fadeAnim, slideAnim, cardAnimations, profissionaisPopulares]);
 
+  // Função que realiza a busca de profissionais com o termo digitado
   const buscar = () => {
-    // Animação do campo de busca
+    // Animação visual do campo de busca
     Animated.sequence([
       Animated.timing(searchScaleAnim, {
         toValue: 0.98,
@@ -218,6 +232,7 @@ export default function HomeScreen() {
       }),
     ]).start();
 
+    // Navega para a tela de resultados se houver termo de busca
     if (termoPesquisa.trim() !== '') {
       router.push({ pathname: '/SearchResultsScreen', params: { termo: termoPesquisa } });
     }
@@ -321,8 +336,9 @@ export default function HomeScreen() {
     }
   };
 
+  // Função que trata a seleção de uma opção do menu de perfil
   const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'seed' | 'logout') => {
-    // Fechar menu primeiro
+    // Fecha o menu com animação
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
         toValue: 0,
@@ -337,7 +353,7 @@ export default function HomeScreen() {
     ]).start(() => {
       setShowProfileMenu(false);
       
-      // Navegar após fechar o menu
+      // Navega para a tela correspondente ou executa ação
       if (option === 'profile') {
         router.push('/ProfileScreen');
       } else if (option === 'results') {
@@ -405,36 +421,41 @@ export default function HomeScreen() {
     });
   };
 
+  // Abre o modal de compartilhamento de dados ao aprovar uma solicitação
   const abrirModalCompartilhamento = (solicitacao: any) => {
     setSolicitacaoSelecionada(solicitacao);
     setShareDataConsent(false);
 
-    // fechar modal de notificações para evitar sobreposição visual
+    // Fecha o modal de notificações para evitar sobreposição visual
     closeNotificationsModal();
 
-    // aguardar animação de fechamento antes de abrir o modal de compartilhamento
+    // Aguarda a animação de fechamento antes de abrir o modal de compartilhamento
     setTimeout(() => {
       setShowShareDataModal(true);
     }, 220);
   };
 
+  // Fecha o modal de compartilhamento e opcionalmente reabre as notificações
   const fecharModalCompartilhamento = (reabrirNotificacoes = false) => {
     setShowShareDataModal(false);
     setShareDataConsent(false);
     setSolicitacaoSelecionada(null);
 
     if (reabrirNotificacoes) {
-      // reabrir lista de notificações após pequena pausa
+      // Reabre a lista de notificações após pequena pausa
       setTimeout(() => {
         handleNotificationPress();
       }, 150);
     }
   };
 
+  // Função interna que aprova a solicitação no Firebase
   const handleAprovarSolicitacaoInterno = async (solicitacaoId: string) => {
     try {
+      // Remove a solicitação da lista local
       setSolicitacoesPendentes(prev => prev.filter(s => s.id !== solicitacaoId));
 
+      // Atualiza o status no Firebase
       const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'aceita');
       if (!resultado.success) {
         console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
@@ -446,6 +467,7 @@ export default function HomeScreen() {
     }
   };
 
+  // Confirma o compartilhamento de dados e aprova a solicitação
   const confirmarCompartilhamento = async () => {
     if (!shareDataConsent || !solicitacaoSelecionada) {
       return;
@@ -455,18 +477,20 @@ export default function HomeScreen() {
     fecharModalCompartilhamento();
   };
 
+  // Handler para aprovar uma solicitação (abre modal de compartilhamento)
   const handleAprovarSolicitacao = (solicitacao: any) => {
     abrirModalCompartilhamento(solicitacao);
   };
 
+  // Função que recusa uma solicitação de contato
   const handleRecusarSolicitacao = async (solicitacaoId: string) => {
     try {
-      // Atualizar status localmente
+      // Remove da lista local
       setSolicitacoesPendentes(prev => 
         prev.filter(s => s.id !== solicitacaoId)
       );
 
-      // Se Firebase estiver inicializado, atualizar no banco
+      // Atualiza o status no Firebase
       const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'recusada');
       if (!resultado.success) {
         console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
@@ -478,6 +502,7 @@ export default function HomeScreen() {
     }
   };
 
+  // Formata uma data para exibir há quanto tempo foi criada (ex: "2 horas atrás")
   const formatarData = (data: Date) => {
     const agora = new Date();
     const diferenca = agora.getTime() - data.getTime();

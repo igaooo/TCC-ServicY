@@ -16,10 +16,14 @@ import {
 } from 'react-native';
 import { useAuth, useUsuarios } from '../hooks/useFirebase';
 
+// Componente da tela de registro de novos usuários
+// Permite cadastro como pessoa física ou jurídica com validações
 export default function RegisterScreen() {
   const router = useRouter();
   const { register } = useAuth();
   const { criarPerfilUsuario } = useUsuarios();
+  
+  // Estados do formulário
   const [tipoPessoa, setTipoPessoa] = useState<'fisico' | 'juridico'>('fisico');
   const [mostrarModalTipo, setMostrarModalTipo] = useState(true);
   const [nome, setNome] = useState('');
@@ -32,13 +36,15 @@ export default function RegisterScreen() {
   const [mostrarConfirmarSenha, setMostrarConfirmarSenha] = useState(false);
   const [aceitouTermos, setAceitouTermos] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  
+  // Estado que armazena a análise de força da senha
   const [forcaSenha, setForcaSenha] = useState({
     score: 0,
     label: '',
     color: '#e0e0e0'
   });
 
-  // Função para calcular força da senha
+  // Função que calcula a força da senha baseada em critérios (tamanho, maiúsculas, números, etc.)
   const calcularForcaSenha = (password: string) => {
     let score = 0;
     let label = '';
@@ -71,13 +77,13 @@ export default function RegisterScreen() {
     return { score, label, color };
   };
 
-  // Atualizar força da senha quando a senha mudar
+  // Atualiza a senha e recalcula a força automaticamente
   const handleSenhaChange = (text: string) => {
     setSenha(text);
     setForcaSenha(calcularForcaSenha(text));
   };
 
-  // Função para formatar CPF
+  // Função que formata o CPF com pontos e hífen (XXX.XXX.XXX-XX)
   const formatarCPF = (text: string) => {
     // Remove tudo que não é dígito
     const apenasNumeros = text.replace(/\D/g, '');
@@ -97,7 +103,7 @@ export default function RegisterScreen() {
     }
   };
 
-  // Função para validar CPF
+  // Função que valida o CPF verificando dígitos verificadores
   const validarCPF = (cpf: string): boolean => {
     // Remove formatação
     const cpfLimpo = cpf.replace(/\D/g, '');
@@ -137,7 +143,7 @@ export default function RegisterScreen() {
     setCpf(cpfFormatado);
   };
 
-  // Função para formatar CNPJ
+  // Função que formata o CNPJ com pontos, barra e hífen (XX.XXX.XXX/XXXX-XX)
   const formatarCNPJ = (text: string) => {
     // Remove tudo que não é dígito
     const apenasNumeros = text.replace(/\D/g, '');
@@ -159,7 +165,7 @@ export default function RegisterScreen() {
     }
   };
 
-  // Função para validar CNPJ
+  // Função que valida o CNPJ verificando dígitos verificadores
   const validarCNPJ = (cnpj: string): boolean => {
     // Remove formatação
     const cnpjLimpo = cnpj.replace(/\D/g, '');
@@ -214,12 +220,15 @@ export default function RegisterScreen() {
     setCnpj('');
   };
 
+  // Função principal que processa o cadastro do novo usuário
   const handleRegister = async () => {
+    // Validação de campos obrigatórios
     if (!nome || !email || !senha || !confirmarSenha) {
       Alert.alert('Erro', 'Preencha todos os campos.');
       return;
     }
 
+    // Validação específica para pessoa física ou jurídica
     if (tipoPessoa === 'fisico') {
       if (!cpf) {
         Alert.alert('Erro', 'Preencha o CPF.');
@@ -240,16 +249,19 @@ export default function RegisterScreen() {
       }
     }
 
+    // Validação de confirmação de senha
     if (senha !== confirmarSenha) {
       Alert.alert('Erro', 'As senhas não coincidem.');
       return;
     }
 
+    // Validação de força da senha (score mínimo 3)
     if (forcaSenha.score < 3) {
       Alert.alert('Erro', 'A senha é muito fraca. Use pelo menos 8 caracteres com letras maiúsculas, minúsculas e números.');
       return;
     }
 
+    // Validação de aceite dos termos
     if (!aceitouTermos) {
       Alert.alert('Erro', 'Você precisa aceitar os termos de uso.');
       return;
@@ -258,17 +270,18 @@ export default function RegisterScreen() {
     setIsLoading(true);
 
     try {
-      // Registrar usuário no Firebase Auth
+      // Registra o usuário no Firebase Authentication
       const resultadoAuth = await register(email, senha, nome);
       
       if (resultadoAuth.success && resultadoAuth.user) {
-        // Criar perfil do usuário no Firestore
+        // Cria o perfil completo do usuário no Firestore
         const dadosUsuario = {
           nome,
           email,
           tipoPessoa,
+          // Adiciona CPF ou CNPJ dependendo do tipo de pessoa
           ...(tipoPessoa === 'fisico' 
-            ? { cpf: cpf.replace(/\D/g, '') } 
+            ? { cpf: cpf.replace(/\D/g, '') } // Remove formatação
             : { cnpj: cnpj.replace(/\D/g, '') }
           ),
           telefone: '',
@@ -279,6 +292,7 @@ export default function RegisterScreen() {
           atualizadoEm: new Date()
         };
 
+        // Salva o perfil no Firestore
         const resultadoPerfil = await criarPerfilUsuario(resultadoAuth.user.uid, dadosUsuario);
         
         if (resultadoPerfil.success) {

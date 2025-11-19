@@ -19,15 +19,19 @@ import {
 } from 'react-native';
 import { useAuth, useSolicitacoes } from '../hooks/useFirebase';
 
+// Componente da tela de solicitação de contato
+// Permite que o usuário envie uma mensagem solicitando contato com um profissional
 export default function RequestContactScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { user } = useAuth();
   const { criarSolicitacao } = useSolicitacoes();
+  
+  // Estado da mensagem que será enviada ao profissional
   const [mensagem, setMensagem] = useState('');
   const [enviando, setEnviando] = useState(false);
 
-  // Mapeamento de imagens mockadas por ID
+  // Mapeamento de imagens mockadas por ID do profissional
   const imagensMockadas: { [key: string]: any } = {
     '1': require('../assets/calheiro.jpg'), // Gilmar Antônio (Calheiro)
     '2': require('../assets/mario.jpg'), // Mario Mario (Encanador)
@@ -38,7 +42,7 @@ export default function RequestContactScreen() {
     '6': require('../assets/eletricista4.jpg'),
   };
 
-  // Dados do profissional vindos dos parâmetros ou dados padrão
+  // Memoiza os dados do profissional baseado nos parâmetros da rota ou valores padrão
   const profissional = React.useMemo(() => {
     const imagemId = params.imagemId as string || '1';
     const nota = params.nota ? parseFloat(params.nota as string) : 4.2;
@@ -82,18 +86,21 @@ export default function RequestContactScreen() {
     ]).start();
   }, [fadeAnim, slideAnim, cardScaleAnim]);
 
+  // Função que envia a solicitação de contato para o profissional
   const enviarSolicitacao = async () => {
+    // Validação: verifica se o usuário está logado
     if (!user) {
       Alert.alert('Erro', 'Você precisa estar logado para enviar uma solicitação');
       return;
     }
 
+    // Validação: verifica se há mensagem
     if (!mensagem.trim()) {
       Alert.alert('Erro', 'Por favor, digite uma mensagem antes de enviar.');
       return;
     }
 
-    // Animação do botão
+    // Animação visual do botão
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
         toValue: 0.95,
@@ -110,6 +117,7 @@ export default function RequestContactScreen() {
     setEnviando(true);
     
     try {
+      // Prepara os dados da solicitação
       const dadosSolicitacao = {
         usuarioId: user.uid,
         profissionalId: profissional.id,
@@ -119,6 +127,7 @@ export default function RequestContactScreen() {
         mensagem: mensagem.trim()
       };
 
+      // Cria a solicitação no Firebase
       const resultado = await criarSolicitacao(dadosSolicitacao);
       
       if (resultado.success) {

@@ -21,10 +21,14 @@ import {
 } from 'react-native';
 import { useAuth, useUsuarios } from '../hooks/useFirebase';
 
+// Componente da tela de perfil do usuário
+// Permite visualizar e editar informações pessoais
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout, loading: authLoading } = useAuth();
   const { buscarPerfilUsuario, atualizarPerfilUsuario, loading: usuariosLoading } = useUsuarios();
+  
+  // Estados dos campos do perfil
   const [nome, setNome] = useState('');
   const [celular, setCelular] = useState('');
   const [dataNascimento, setDataNascimento] = useState('');
@@ -33,28 +37,31 @@ export default function ProfileScreen() {
   const [salvando, setSalvando] = useState(false);
   const [carregandoPerfil, setCarregandoPerfil] = useState(true);
 
-  // Refs para os campos de texto
+  // Refs para controlar o foco entre campos
   const nomeRef = useRef<TextInput>(null);
   const celularRef = useRef<TextInput>(null);
   const enderecoRef = useRef<TextInput>(null);
 
-  // Animações
+  // Referências para animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
   const imageScaleAnim = useRef(new Animated.Value(0.8)).current;
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
   const cameraScaleAnim = useRef(new Animated.Value(1)).current;
 
+  // Carrega o perfil do usuário quando o componente monta ou quando o usuário muda
   useEffect(() => {
     carregarPerfilUsuario();
   }, [user, authLoading]);
 
+  // Função que carrega os dados do perfil do usuário do Firestore
   const carregarPerfilUsuario = async () => {
-    // Aguardar o carregamento da autenticação
+    // Aguarda o carregamento da autenticação
     if (authLoading) {
       return;
     }
 
+    // Redireciona para login se não houver usuário
     if (!user) {
       router.replace('/LoginScreen');
       return;
@@ -64,13 +71,14 @@ export default function ProfileScreen() {
     const resultado = await buscarPerfilUsuario(user.uid);
     
     if (resultado.success && resultado.data) {
+      // Preenche os campos com dados do Firestore
       const perfil = resultado.data;
       setNome(perfil.nome || '');
       setCelular(perfil.telefone || '');
       setEndereco(perfil.endereco || '');
       setImagem(perfil.fotoPerfil || null);
     } else {
-      // Se não encontrar perfil, usar dados do Firebase Auth
+      // Fallback: usa dados do Firebase Auth se não encontrar perfil
       setNome(user.displayName || '');
       setCelular('');
       setEndereco('');
@@ -100,8 +108,9 @@ export default function ProfileScreen() {
     ]).start();
   }, []);
 
+  // Função que abre o seletor de imagens para escolher foto de perfil
   const escolherImagem = async () => {
-    // Animação do botão da câmera
+    // Animação visual do botão da câmera
     Animated.sequence([
       Animated.timing(cameraScaleAnim, {
         toValue: 0.9,
@@ -115,16 +124,17 @@ export default function ProfileScreen() {
       }),
     ]).start();
 
+    // Abre o seletor de imagens do dispositivo
     const resultado = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
-      aspect: [1, 1],
+      aspect: [1, 1], // Foto quadrada
       quality: 1,
     });
 
     if (!resultado.canceled) {
       setImagem(resultado.assets[0].uri);
-      // Animação da imagem quando muda
+      // Animação visual quando a imagem é alterada
       Animated.sequence([
         Animated.timing(imageScaleAnim, {
           toValue: 1.1,
@@ -140,12 +150,14 @@ export default function ProfileScreen() {
     }
   };
 
+  // Função que salva as alterações do perfil no Firestore
   const salvarPerfil = async () => {
     if (!user) {
       Alert.alert('Erro', 'Usuário não encontrado');
       return;
     }
 
+    // Validação do nome obrigatório
     if (!nome.trim()) {
       Alert.alert('Erro', 'Nome é obrigatório');
       return;
@@ -153,7 +165,7 @@ export default function ProfileScreen() {
 
     setSalvando(true);
     
-    // Animação do botão
+    // Animação visual do botão
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
         toValue: 0.95,
@@ -168,6 +180,7 @@ export default function ProfileScreen() {
     ]).start();
 
     try {
+      // Prepara os dados para atualização
       const dadosAtualizacao = {
         nome: nome.trim(),
         telefone: celular.trim(),
@@ -176,6 +189,7 @@ export default function ProfileScreen() {
         atualizadoEm: new Date()
       };
 
+      // Atualiza o perfil no Firestore
       const resultado = await atualizarPerfilUsuario(user.uid, dadosAtualizacao);
       
       if (resultado.success) {

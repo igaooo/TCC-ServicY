@@ -60,32 +60,42 @@ const profissionais = [
   },
 ];
 
+// Componente da tela de resultados de busca
+// Exibe profissionais filtrados e permite ordenação e favoritar
 export default function SearchResultsScreen() {
   const params = useLocalSearchParams();
+  
+  // Estado do termo de busca (inicializado com parâmetro da rota)
   const termoInicial = (params.termo as string) || 'Eletricista';
   const [busca, setBusca] = useState(termoInicial);
-  const [favoritos, setFavoritos] = useState<number[]>([1, 3]); // IDs dos favoritos
-  const [ordenacaoAscendente, setOrdenacaoAscendente] = useState(true); // true = melhor para pior, false = pior para melhor
+  
+  // Estado que armazena os IDs dos profissionais favoritados
+  const [favoritos, setFavoritos] = useState<number[]>([1, 3]);
+  
+  // Estado que controla a ordem de classificação (true = melhor para pior, false = pior para melhor)
+  const [ordenacaoAscendente, setOrdenacaoAscendente] = useState(true);
+  
+  // Estados para controlar o modal de compartilhamento de dados
   const [mostrarModalCompartilhamento, setMostrarModalCompartilhamento] = useState(false);
   const [aceitouCompartilhamento, setAceitouCompartilhamento] = useState(false);
   const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
   const router = useRouter();
 
-  // Atualizar busca quando os parâmetros mudarem
+  // Atualiza o termo de busca quando os parâmetros da rota mudarem
   React.useEffect(() => {
     if (params.termo) {
       setBusca(params.termo as string);
     }
   }, [params.termo]);
 
-  // Ordenar profissionais por nota usando useMemo
+  // Ordena profissionais por nota de avaliação (memoizado para performance)
   const profissionaisOrdenados = useMemo(() => {
     return [...profissionais].sort((a, b) => {
       if (ordenacaoAscendente) {
-        // Melhor para pior (maior para menor)
+        // Ordena do melhor para o pior (maior nota primeiro)
         return b.nota - a.nota;
       } else {
-        // Pior para melhor (menor para maior)
+        // Ordena do pior para o melhor (menor nota primeiro)
         return a.nota - b.nota;
       }
     });
@@ -126,8 +136,9 @@ export default function SearchResultsScreen() {
     });
   }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente]);
 
+  // Função que adiciona ou remove um profissional dos favoritos
   const toggleFavorito = (id: number) => {
-    // Animação do coração
+    // Animação visual ao favoritar/desfavoritar
     Animated.sequence([
       Animated.timing(cardAnimations[id], {
         toValue: 1.1,
@@ -141,10 +152,11 @@ export default function SearchResultsScreen() {
       }),
     ]).start();
 
+    // Atualiza a lista de favoritos
     setFavoritos(prev => 
       prev.includes(id) 
-        ? prev.filter(favId => favId !== id)
-        : [...prev, id]
+        ? prev.filter(favId => favId !== id) // Remove se já está nos favoritos
+        : [...prev, id] // Adiciona se não está
     );
   };
 
@@ -164,8 +176,9 @@ export default function SearchResultsScreen() {
     }).start();
   };
 
+  // Handler para o botão "Contratar" - abre modal de compartilhamento
   const handleContratar = (item: any) => {
-    // Animação do botão
+    // Animação visual do card
     Animated.sequence([
       Animated.timing(cardAnimations[item.id], {
         toValue: 0.95,
@@ -178,13 +191,14 @@ export default function SearchResultsScreen() {
         useNativeDriver: true,
       }),
     ]).start(() => {
-      // Abrir modal de compartilhamento de dados
+      // Abre o modal de compartilhamento de dados
       setProfissionalSelecionado(item);
       setAceitouCompartilhamento(false);
       setMostrarModalCompartilhamento(true);
     });
   };
 
+  // Confirma o compartilhamento e navega para a tela de solicitação de contato
   const handleConfirmarCompartilhamento = () => {
     if (!aceitouCompartilhamento) {
       Alert.alert('Atenção', 'Você precisa aceitar o compartilhamento de dados para continuar.');
@@ -195,7 +209,7 @@ export default function SearchResultsScreen() {
 
     setMostrarModalCompartilhamento(false);
     
-    // Passar todos os dados do profissional como parâmetros
+    // Navega para a tela de solicitação de contato com os dados do profissional
     router.push({
       pathname: '/ContactRequestScreen',
       params: {
@@ -204,22 +218,23 @@ export default function SearchResultsScreen() {
         especialidade: profissionalSelecionado.especialidade,
         avaliacao: profissionalSelecionado.avaliacao,
         nota: profissionalSelecionado.nota.toString(),
-        // Para imagem, vamos passar apenas o ID e resolver na tela de destino
         imagemId: profissionalSelecionado.id.toString(),
       },
     });
 
-    // Limpar estado
+    // Limpa o estado do modal
     setProfissionalSelecionado(null);
     setAceitouCompartilhamento(false);
   };
 
+  // Cancela o compartilhamento e fecha o modal
   const handleCancelarCompartilhamento = () => {
     setMostrarModalCompartilhamento(false);
     setProfissionalSelecionado(null);
     setAceitouCompartilhamento(false);
   };
 
+  // Alterna a ordem de classificação dos profissionais
   const handleOrdenarPorAvaliacao = () => {
     setOrdenacaoAscendente(!ordenacaoAscendente);
   };

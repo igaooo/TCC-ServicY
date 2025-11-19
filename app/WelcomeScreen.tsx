@@ -13,17 +13,19 @@ import {
 
 const { width } = Dimensions.get('window');
 
+// Componente da tela de boas-vindas
+// Primeira tela exibida ao abrir o aplicativo
 export default function WelcomeScreen() {
   const router = useRouter();
   
-  // Animações
+  // Referências para animações de entrada
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
 
+  // Efeito que executa animações de entrada ao montar o componente
   useEffect(() => {
-    // Animação de entrada
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
@@ -43,8 +45,9 @@ export default function WelcomeScreen() {
     ]).start();
   }, []);
 
+  // Função que trata o clique no botão "Começar" e navega para login
   const handleStart = () => {
-    // Animação do botão ao pressionar
+    // Animação visual do botão ao pressionar
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
         toValue: 0.95,

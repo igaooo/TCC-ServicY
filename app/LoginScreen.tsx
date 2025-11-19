@@ -15,23 +15,28 @@ import {
 import { useAuth } from '../hooks/useFirebase';
 import ForgotPasswordModal from './ForgotPasswordModal';
 
+// Componente da tela de login
+// Permite que usuários autenticados façam login na aplicação
 export default function LoginScreen() {
   const router = useRouter();
   const { login, isInitialized } = useAuth();
+  
+  // Estados do formulário de login
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
+  // Função principal que processa o login do usuário
   const handleLogin = async () => {
-    // Modo de teste: se Firebase não está inicializado, permite entrar mesmo assim
+    // Modo de teste: permite entrar sem Firebase (para desenvolvimento)
     if (!isInitialized) {
-      // Vai direto para HomeScreen em modo teste
       router.replace('/HomeScreen');
       return;
     }
 
+    // Validação de campos obrigatórios
     if (!email || !senha) {
       Alert.alert('Erro', 'Por favor, preencha todos os campos');
       return;
@@ -40,6 +45,7 @@ export default function LoginScreen() {
     setIsLoading(true);
     
     try {
+      // Autentica o usuário no Firebase
       const resultado = await login(email, senha);
       
       if (resultado.success) {

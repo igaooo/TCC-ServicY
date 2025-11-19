@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useAuth, useUsuarios } from '../hooks/useFirebase';
 
+// Interface que define a estrutura de uma avaliação recente recebida
 interface AvaliacaoRecente {
   id: string;
   cliente: string;
@@ -20,11 +21,13 @@ interface AvaliacaoRecente {
   data: string;
 }
 
+// Interface que define a distribuição de avaliações por nota
 interface DistribuicaoAvaliacoes {
   nota: number;
   quantidade: number;
 }
 
+// Interface principal que contém todos os dados do dashboard de resultados
 interface DashboardData {
   totalServicos: number;
   servicosMes: number;
@@ -83,16 +86,24 @@ const DADOS_PADRAO: DashboardData = {
   ],
 };
 
+// Componente principal da tela de resultados
+// Exibe o desempenho geral do profissional com métricas e avaliações
 export default function ResultsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { buscarPerfilUsuario } = useUsuarios();
+  
+  // Estado que armazena o nome do profissional para exibição
   const [nomeProfissional, setNomeProfissional] = useState('Profissional');
+  
+  // Estado com os dados do dashboard (dados mockados)
   const [dadosDashboard] = useState<DashboardData>(DADOS_PADRAO);
 
+  // Referências para animações de fade e slide
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
 
+  // Efeito que executa animações de entrada ao montar o componente
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
@@ -108,6 +119,7 @@ export default function ResultsScreen() {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
+  // Efeito que carrega o perfil do usuário e extrai o primeiro nome
   useEffect(() => {
     let ativo = true;
 
@@ -118,14 +130,17 @@ export default function ResultsScreen() {
       }
 
       try {
+        // Busca o perfil do usuário no Firestore
         const resultado = await buscarPerfilUsuario(user.uid);
 
+        // Verifica se o componente ainda está montado antes de atualizar o estado
         if (!ativo) {
           return;
         }
 
-        if (resultado.success && resultado.data?.nome) {
-          const primeiroNome = resultado.data.nome.split(' ')[0];
+        // Extrai o primeiro nome do perfil ou do displayName
+        if (resultado.success && resultado.data && 'nome' in resultado.data && resultado.data.nome) {
+          const primeiroNome = String(resultado.data.nome).split(' ')[0];
           setNomeProfissional(primeiroNome);
         } else if (user.displayName) {
           const primeiroNome = user.displayName.split(' ')[0];
@@ -136,6 +151,7 @@ export default function ResultsScreen() {
         if (!ativo) {
           return;
         }
+        // Fallback para displayName em caso de erro
         if (user?.displayName) {
           const primeiroNome = user.displayName.split(' ')[0];
           setNomeProfissional(primeiroNome);
@@ -145,15 +161,18 @@ export default function ResultsScreen() {
 
     carregarPerfil();
 
+    // Cleanup para evitar atualização de estado após desmontagem
     return () => {
       ativo = false;
     };
   }, [user, buscarPerfilUsuario]);
 
+  // Calcula o percentual de conclusão da meta de serviços
   const percentualMeta = useMemo(() => {
     if (!dadosDashboard.metaServicos.objetivo) {
       return 0;
     }
+    // Limita a 100% máximo e arredonda
     return Math.min(
       100,
       Math.round(
@@ -162,6 +181,7 @@ export default function ResultsScreen() {
     );
   }, [dadosDashboard.metaServicos]);
 
+  // Calcula o total de avaliações distribuídas (soma de todas as quantidades)
   const totalDistribuido = useMemo(
     () =>
       dadosDashboard.distribuicaoAvaliacoes.reduce(
@@ -171,6 +191,7 @@ export default function ResultsScreen() {
     [dadosDashboard.distribuicaoAvaliacoes],
   );
 
+  // Função auxiliar que retorna o ícone de estrela baseado no índice e nota
   const renderEstrela = (index: number, nota: number) => {
     return index < nota ? 'star' : 'star-outline';
   };
