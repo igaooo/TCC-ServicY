@@ -34,6 +34,8 @@ export default function RegisterScreen() {
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [mostrarConfirmarSenha, setMostrarConfirmarSenha] = useState(false);
+  const [cidade, setCidade] = useState('');
+  const [estado, setEstado] = useState('');
   const [aceitouTermos, setAceitouTermos] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   
@@ -218,6 +220,8 @@ export default function RegisterScreen() {
     // Limpa os campos quando muda o tipo
     setCpf('');
     setCnpj('');
+    setCidade('');
+    setEstado('');
   };
 
   // Função principal que processa o cadastro do novo usuário
@@ -286,8 +290,8 @@ export default function RegisterScreen() {
           ),
           telefone: '',
           endereco: '',
-          cidade: '',
-          estado: '',
+          cidade: cidade.trim(),
+          estado: estado.trim().toUpperCase(),
           fotoPerfil: '',
           atualizadoEm: new Date()
         };
@@ -430,6 +434,26 @@ export default function RegisterScreen() {
           editable={!isLoading}
         />
       )}
+
+      <TextInput
+        style={styles.input}
+        placeholder="Digite sua cidade"
+        placeholderTextColor="#999"
+        value={cidade}
+        onChangeText={setCidade}
+        editable={!isLoading}
+      />
+
+      <TextInput
+        style={styles.input}
+        placeholder="Digite seu estado (UF)"
+        placeholderTextColor="#999"
+        value={estado}
+        onChangeText={setEstado}
+        maxLength={2}
+        autoCapitalize="characters"
+        editable={!isLoading}
+      />
 
       <View style={styles.senhaContainer}>
         <TextInput

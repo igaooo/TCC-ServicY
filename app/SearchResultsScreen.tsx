@@ -1,4 +1,4 @@
-import { AntDesign, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -10,12 +10,15 @@ import {
     KeyboardAvoidingView,
     Modal,
     Platform,
+    ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    TouchableWithoutFeedback,
     View,
 } from 'react-native';
+import { useProfissionais } from '../hooks/useFirebase';
 
 const profissionais = [
   {
@@ -27,6 +30,7 @@ const profissionais = [
     avaliacoes: '69 Avaliações',
     nota: 4.3,
     favorito: true,
+    cidade: 'São Paulo',
   },
   {
     id: 2,
@@ -37,6 +41,7 @@ const profissionais = [
     avaliacoes: '78 Avaliações',
     nota: 3.7,
     favorito: false,
+    cidade: 'Rio de Janeiro',
   },
   {
     id: 3,
@@ -47,6 +52,7 @@ const profissionais = [
     avaliacoes: '86 Avaliações',
     nota: 2.9,
     favorito: true,
+    cidade: 'São Paulo',
   },
   {
     id: 4,
@@ -57,6 +63,7 @@ const profissionais = [
     avaliacoes: '92 Avaliações',
     nota: 3.2,
     favorito: false,
+    cidade: 'Belo Horizonte',
   },
 ];
 
@@ -64,6 +71,7 @@ const profissionais = [
 // Exibe profissionais filtrados e permite ordenação e favoritar
 export default function SearchResultsScreen() {
   const params = useLocalSearchParams();
+  const { buscarCidadesDisponiveis } = useProfissionais();
   
   // Estado do termo de busca (inicializado com parâmetro da rota)
   const termoInicial = (params.termo as string) || 'Eletricista';
@@ -75,11 +83,32 @@ export default function SearchResultsScreen() {
   // Estado que controla a ordem de classificação (true = melhor para pior, false = pior para melhor)
   const [ordenacaoAscendente, setOrdenacaoAscendente] = useState(true);
   
+  // Estados para filtro de cidade
+  const [cidadeSelecionada, setCidadeSelecionada] = useState<string>('');
+  const [cidadesDisponiveis, setCidadesDisponiveis] = useState<string[]>([]);
+  const [mostrarModalCidade, setMostrarModalCidade] = useState(false);
+  
   // Estados para controlar o modal de compartilhamento de dados
   const [mostrarModalCompartilhamento, setMostrarModalCompartilhamento] = useState(false);
   const [aceitouCompartilhamento, setAceitouCompartilhamento] = useState(false);
   const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
   const router = useRouter();
+
+  // Carrega cidades disponíveis quando o componente monta
+  useEffect(() => {
+    const carregarCidades = async () => {
+      const resultado = await buscarCidadesDisponiveis();
+      if (resultado.success && resultado.data && resultado.data.length > 0) {
+        // Se o Firebase retornou cidades, usa elas
+        setCidadesDisponiveis(resultado.data);
+      } else {
+        // Fallback: extrai cidades dos profissionais mockados quando Firebase não está disponível
+        const cidadesMockadas = Array.from(new Set(profissionais.map(p => p.cidade).filter(Boolean))).sort();
+        setCidadesDisponiveis(cidadesMockadas);
+      }
+    };
+    carregarCidades();
+  }, [buscarCidadesDisponiveis]);
 
   // Atualiza o termo de busca quando os parâmetros da rota mudarem
   React.useEffect(() => {
@@ -88,9 +117,19 @@ export default function SearchResultsScreen() {
     }
   }, [params.termo]);
 
-  // Ordena profissionais por nota de avaliação (memoizado para performance)
+  // Filtra e ordena profissionais por nota de avaliação (memoizado para performance)
   const profissionaisOrdenados = useMemo(() => {
-    return [...profissionais].sort((a, b) => {
+    let profissionaisFiltrados = [...profissionais];
+    
+    // Filtra por cidade se houver uma selecionada
+    if (cidadeSelecionada) {
+      profissionaisFiltrados = profissionaisFiltrados.filter(prof => 
+        prof.cidade === cidadeSelecionada
+      );
+    }
+    
+    // Ordena por nota
+    return profissionaisFiltrados.sort((a, b) => {
       if (ordenacaoAscendente) {
         // Ordena do melhor para o pior (maior nota primeiro)
         return b.nota - a.nota;
@@ -99,7 +138,7 @@ export default function SearchResultsScreen() {
         return a.nota - b.nota;
       }
     });
-  }, [ordenacaoAscendente]);
+  }, [ordenacaoAscendente, cidadeSelecionada]);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -134,7 +173,7 @@ export default function SearchResultsScreen() {
         useNativeDriver: true,
       }).start();
     });
-  }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente]);
+  }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente, profissionaisOrdenados]);
 
   // Função que adiciona ou remove um profissional dos favoritos
   const toggleFavorito = (id: number) => {
@@ -283,20 +322,34 @@ export default function SearchResultsScreen() {
           </View>
         </Animated.View>
 
-        {/* Ordenação */}
+        {/* Filtros */}
         <View style={styles.filtersContainer}>
-          <Text style={styles.resultsCount}>{profissionaisOrdenados.length} profissionais encontrados</Text>
-          <TouchableOpacity 
-            style={styles.filterButton}
-            onPress={handleOrdenarPorAvaliacao}
-          >
-            <Ionicons 
-              name={ordenacaoAscendente ? "arrow-down-outline" : "arrow-up-outline"} 
-              size={16} 
-              color="#D97904" 
-            />
-            <Text style={styles.filterText}>Ordenar por Avaliação</Text>
-          </TouchableOpacity>
+          <Text style={styles.resultsCount}>
+            {profissionaisOrdenados.length} profissional{profissionaisOrdenados.length !== 1 ? 'is' : ''} encontrado{profissionaisOrdenados.length !== 1 ? 's' : ''}
+            {cidadeSelecionada && ` em ${cidadeSelecionada}`}
+          </Text>
+          <View style={styles.filterButtonsRow}>
+            <TouchableOpacity 
+              style={styles.filterButton}
+              onPress={() => setMostrarModalCidade(true)}
+            >
+              <Ionicons name="location" size={16} color="#D97904" />
+              <Text style={styles.filterText}>
+                {cidadeSelecionada || 'Filtrar por Cidade'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.filterButton}
+              onPress={handleOrdenarPorAvaliacao}
+            >
+              <Ionicons 
+                name={ordenacaoAscendente ? "arrow-down-outline" : "arrow-up-outline"} 
+                size={16} 
+                color="#D97904" 
+              />
+              <Text style={styles.filterText}>Ordenar por Avaliação</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </Animated.View>
 
@@ -339,23 +392,18 @@ export default function SearchResultsScreen() {
                   </View>
                 </View>
                 <TouchableOpacity onPress={() => toggleFavorito(item.id)}>
-                  <AntDesign
-                    name={favoritos.includes(item.id) ? 'heart' : 'hearto'}
+                  <Ionicons
+                    name={favoritos.includes(item.id) ? 'heart' : 'heart-outline'}
                     size={22}
                     color={favoritos.includes(item.id) ? '#ff4444' : '#ccc'}
                   />
                 </TouchableOpacity>
               </View>
               <Text style={styles.especialidade}>{item.especialidade}</Text>
-              <Text style={styles.experiencia}>{item.experiencia}</Text>
               <View style={styles.ratingRow}>
                 <View style={styles.ratingItem}>
                   <Ionicons name="star" size={14} color="#FFD700" />
                   <Text style={styles.ratingText}>{item.nota.toFixed(1)}</Text>
-                </View>
-                <View style={styles.ratingItem}>
-                  <Ionicons name="people" size={14} color="#666" />
-                  <Text style={styles.ratingText}>{item.avaliacoes}</Text>
                 </View>
               </View>
               <View style={styles.bottomRow}>
@@ -379,6 +427,81 @@ export default function SearchResultsScreen() {
           );
         }}
         />
+
+      {/* Modal de Seleção de Cidade */}
+      <Modal
+        visible={mostrarModalCidade}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setMostrarModalCidade(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setMostrarModalCidade(false)}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalContent}>
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalHeaderLeft}>
+                    <Ionicons name="location" size={32} color="#D97904" />
+                    <Text style={styles.modalTitle}>Filtrar por Cidade</Text>
+                  </View>
+                  <TouchableOpacity 
+                    onPress={() => setMostrarModalCidade(false)}
+                    style={styles.closeButton}
+                  >
+                    <Ionicons name="close" size={24} color="#666" />
+                  </TouchableOpacity>
+                </View>
+            
+            <ScrollView style={styles.cidadesList} nestedScrollEnabled>
+              <TouchableOpacity
+                style={[
+                  styles.cidadeItem,
+                  !cidadeSelecionada && styles.cidadeItemSelected
+                ]}
+                onPress={() => {
+                  setCidadeSelecionada('');
+                  setMostrarModalCidade(false);
+                }}
+              >
+                <Text style={[
+                  styles.cidadeItemText,
+                  !cidadeSelecionada && styles.cidadeItemTextSelected
+                ]}>
+                  Todas as cidades
+                </Text>
+                {!cidadeSelecionada && (
+                  <Ionicons name="checkmark" size={18} color="#D97904" />
+                )}
+              </TouchableOpacity>
+              {cidadesDisponiveis.map((cidade, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={[
+                    styles.cidadeItem,
+                    cidadeSelecionada === cidade && styles.cidadeItemSelected
+                  ]}
+                  onPress={() => {
+                    setCidadeSelecionada(cidade);
+                    setMostrarModalCidade(false);
+                  }}
+                >
+                  <Text style={[
+                    styles.cidadeItemText,
+                    cidadeSelecionada === cidade && styles.cidadeItemTextSelected
+                  ]}>
+                    {cidade}
+                  </Text>
+                  {cidadeSelecionada === cidade && (
+                    <Ionicons name="checkmark" size={18} color="#D97904" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
 
       {/* Modal de Compartilhamento de Dados */}
       <Modal
@@ -494,16 +617,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   filtersContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     marginTop: 8,
   },
   resultsCount: {
     fontSize: 14,
     color: '#666',
     fontWeight: '500',
-    flex: 1,
+    marginBottom: 12,
+  },
+  filterButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
   },
   filterButton: {
     flexDirection: 'row',
@@ -514,12 +639,12 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#D97904',
+    gap: 4,
   },
   filterText: {
     fontSize: 12,
     color: '#D97904',
     fontWeight: '600',
-    marginLeft: 4,
   },
   listContainer: {
     paddingHorizontal: 20,
@@ -657,15 +782,26 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   modalHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 20,
+  },
+  modalHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: 'bold',
     color: '#333',
-    marginTop: 12,
-    textAlign: 'center',
+    marginLeft: 12,
+  },
+  closeButton: {
+    padding: 4,
+    borderRadius: 20,
+    backgroundColor: '#f0f0f0',
   },
   modalText: {
     fontSize: 15,
@@ -743,4 +879,29 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 16,
   },
+  cidadesList: {
+    maxHeight: 300,
+    marginVertical: 10,
+  },
+  cidadeItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  cidadeItemSelected: {
+    backgroundColor: '#fff5e6',
+  },
+  cidadeItemText: {
+    fontSize: 15,
+    color: '#666',
+  },
+  cidadeItemTextSelected: {
+    color: '#D97904',
+    fontWeight: '600',
+  },
 });
+

@@ -337,7 +337,7 @@ export default function HomeScreen() {
   };
 
   // Função que trata a seleção de uma opção do menu de perfil
-  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'seed' | 'logout') => {
+  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'services' | 'seed' | 'logout') => {
     // Fecha o menu com animação
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
@@ -360,6 +360,8 @@ export default function HomeScreen() {
         router.push('/ResultsScreen');
       } else if (option === 'history') {
         router.push('/HistoryScreen');
+      } else if (option === 'services') {
+        router.push('/ServicesScreen');
       } else if (option === 'seed') {
         router.push('/SeedDataScreen');
       } else if (option === 'logout') {
@@ -551,11 +553,7 @@ export default function HomeScreen() {
                   <View style={styles.notificationIconContainer}>
                     <Ionicons name="notifications" size={20} color="#D97904" />
                     {solicitacoesPendentes.length > 0 && (
-                      <View style={styles.notificationBadge}>
-                        <Text style={styles.notificationBadgeText}>
-                          {solicitacoesPendentes.length > 9 ? '9+' : solicitacoesPendentes.length}
-                        </Text>
-                      </View>
+                      <View style={styles.notificationBadge} />
                     )}
                   </View>
                 </Animated.View>
@@ -830,6 +828,16 @@ export default function HomeScreen() {
               >
                 <Ionicons name="time-outline" size={20} color="#333" />
                 <Text style={styles.menuItemText}>Histórico</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('services')}
+              >
+                <Ionicons name="construct-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Serviços</Text>
               </TouchableOpacity>
               
               <View style={styles.menuDivider} />
@@ -1417,22 +1425,14 @@ const styles = StyleSheet.create({
   },
   notificationBadge: {
     position: 'absolute',
-    top: -6,
-    right: -6,
+    top: -4,
+    right: -4,
     backgroundColor: '#dc3545',
-    borderRadius: 10,
-    minWidth: 20,
-    height: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 5,
+    borderRadius: 6,
+    width: 12,
+    height: 12,
     borderWidth: 2,
     borderColor: '#fff',
-  },
-  notificationBadgeText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: 'bold',
   },
   // Estilos do modal de notificações
   notificationModalOverlay: {

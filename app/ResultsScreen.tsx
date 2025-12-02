@@ -167,19 +167,6 @@ export default function ResultsScreen() {
     };
   }, [user, buscarPerfilUsuario]);
 
-  // Calcula o percentual de conclusão da meta de serviços
-  const percentualMeta = useMemo(() => {
-    if (!dadosDashboard.metaServicos.objetivo) {
-      return 0;
-    }
-    // Limita a 100% máximo e arredonda
-    return Math.min(
-      100,
-      Math.round(
-        (dadosDashboard.metaServicos.atual / dadosDashboard.metaServicos.objetivo) * 100,
-      ),
-    );
-  }, [dadosDashboard.metaServicos]);
 
   // Calcula o total de avaliações distribuídas (soma de todas as quantidades)
   const totalDistribuido = useMemo(
@@ -238,19 +225,6 @@ export default function ResultsScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.resumeCards}>
-            <View style={[styles.resumeCard, styles.highlightCard]}>
-              <View style={styles.resumeCardHeader}>
-                <View style={[styles.iconBadge, styles.iconBadgePrimary]}>
-                  <Ionicons name="briefcase-outline" size={20} color="#fff" />
-                </View>
-                <Text style={styles.resumeLabel}>Serviços concluídos</Text>
-              </View>
-              <Text style={styles.resumeValue}>{dadosDashboard.totalServicos}</Text>
-              <Text style={styles.resumeCaption}>
-                +{dadosDashboard.servicosMes} neste mês
-              </Text>
-            </View>
-
             <View style={styles.resumeCard}>
               <View style={styles.resumeCardHeader}>
                 <View style={[styles.iconBadge, styles.iconBadgeSecondary]}>
@@ -262,49 +236,6 @@ export default function ResultsScreen() {
               <Text style={styles.resumeCaption}>
                 {dadosDashboard.totalAvaliacoes} avaliações recebidas
               </Text>
-            </View>
-
-            <View style={styles.resumeCard}>
-              <View style={styles.resumeCardHeader}>
-                <View style={[styles.iconBadge, styles.iconBadgeNeutral]}>
-                  <Ionicons name="time-outline" size={20} color="#fff" />
-                </View>
-                <Text style={styles.resumeLabel}>Tempo de resposta</Text>
-              </View>
-              <Text style={styles.resumeValue}>{dadosDashboard.tempoMedioResposta}</Text>
-              <Text style={styles.resumeCaption}>
-                Taxa de resposta {dadosDashboard.taxaResposta}%
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Progresso de metas</Text>
-              <Text style={styles.sectionSubtitle}>
-                Você concluiu {dadosDashboard.metaServicos.atual} de{' '}
-                {dadosDashboard.metaServicos.objetivo} serviços planejados
-              </Text>
-            </View>
-
-            <View style={styles.metaCard}>
-              <View style={styles.metaHeader}>
-                <Ionicons name="trophy-outline" size={22} color="#D97904" />
-                <Text style={styles.metaTitle}>Meta mensal de serviços</Text>
-              </View>
-              <View style={styles.metaValues}>
-                <Text style={styles.metaValue}>{percentualMeta}%</Text>
-                <Text style={styles.metaHelper}>Meta alcançada</Text>
-              </View>
-              <View style={styles.progressBar}>
-                <View style={[styles.progressFill, { width: `${percentualMeta}%` }]} />
-              </View>
-              <View style={styles.metaFooter}>
-                <Text style={styles.metaDetail}>
-                  Faltam {Math.max(dadosDashboard.metaServicos.objetivo - dadosDashboard.metaServicos.atual, 0)} serviços
-                </Text>
-                <Text style={styles.metaDetail}>Objetivo: {dadosDashboard.metaServicos.objetivo}</Text>
-              </View>
             </View>
           </View>
 

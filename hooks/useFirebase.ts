@@ -18,7 +18,8 @@ import {
   doc, 
   getDoc, 
   setDoc, 
-  updateDoc 
+  updateDoc,
+  deleteDoc
 } from 'firebase/firestore';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 
@@ -167,10 +168,34 @@ export const useProfissionais = () => {
     }
   };
 
+  const buscarCidadesDisponiveis = async () => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      const querySnapshot = await getDocs(collection(db, 'profissionais'));
+      const cidades = new Set<string>();
+      
+      querySnapshot.docs.forEach(doc => {
+        const data = doc.data();
+        if (data.cidade && data.cidade.trim() !== '') {
+          cidades.add(data.cidade.trim());
+        }
+      });
+      
+      const cidadesArray = Array.from(cidades).sort();
+      return { success: true, data: cidadesArray };
+    } catch (error: any) {
+      return { success: false, error: error.message || 'Erro ao buscar cidades' };
+    }
+  };
+
   return {
     profissionais,
     loading,
     buscarProfissionais,
+    buscarCidadesDisponiveis,
     adicionarProfissional,
     atualizarProfissional
   };
@@ -241,11 +266,28 @@ export const useUsuarios = () => {
     }
   };
 
+  const excluirPerfilUsuario = async (userId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+    
+    setLoading(true);
+    try {
+      await deleteDoc(doc(db, 'usuarios', userId));
+      return { success: true };
+    } catch (error: any) {
+      return { success: false, error: error.message || 'Erro ao excluir perfil' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return {
     loading,
     criarPerfilUsuario,
     buscarPerfilUsuario,
-    atualizarPerfilUsuario
+    atualizarPerfilUsuario,
+    excluirPerfilUsuario
   };
 };
 

@@ -26,7 +26,7 @@ import { useAuth, useUsuarios } from '../hooks/useFirebase';
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout, loading: authLoading } = useAuth();
-  const { buscarPerfilUsuario, atualizarPerfilUsuario, loading: usuariosLoading } = useUsuarios();
+  const { buscarPerfilUsuario, atualizarPerfilUsuario, excluirPerfilUsuario } = useUsuarios();
   
   // Estados dos campos do perfil
   const [nome, setNome] = useState('');
@@ -49,13 +49,8 @@ export default function ProfileScreen() {
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
   const cameraScaleAnim = useRef(new Animated.Value(1)).current;
 
-  // Carrega o perfil do usuário quando o componente monta ou quando o usuário muda
-  useEffect(() => {
-    carregarPerfilUsuario();
-  }, [user, authLoading]);
-
   // Função que carrega os dados do perfil do usuário do Firestore
-  const carregarPerfilUsuario = async () => {
+  const carregarPerfilUsuario = React.useCallback(async () => {
     // Aguarda o carregamento da autenticação
     if (authLoading) {
       return;
@@ -72,7 +67,7 @@ export default function ProfileScreen() {
     
     if (resultado.success && resultado.data) {
       // Preenche os campos com dados do Firestore
-      const perfil = resultado.data;
+      const perfil = resultado.data as any;
       setNome(perfil.nome || '');
       setCelular(perfil.telefone || '');
       setEndereco(perfil.endereco || '');
@@ -85,7 +80,12 @@ export default function ProfileScreen() {
     }
     
     setCarregandoPerfil(false);
-  };
+  }, [user, authLoading, buscarPerfilUsuario, router]);
+
+  // Carrega o perfil do usuário quando o componente monta ou quando o usuário muda
+  useEffect(() => {
+    carregarPerfilUsuario();
+  }, [carregarPerfilUsuario]);
 
   useEffect(() => {
     // Animação de entrada
@@ -106,6 +106,7 @@ export default function ProfileScreen() {
         useNativeDriver: true,
       }),
     ]).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Função que abre o seletor de imagens para escolher foto de perfil
@@ -197,7 +198,7 @@ export default function ProfileScreen() {
       } else {
         Alert.alert('Erro', resultado.error || 'Erro ao atualizar perfil');
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Erro', 'Erro inesperado ao salvar perfil');
     } finally {
       setSalvando(false);
@@ -223,6 +224,55 @@ export default function ProfileScreen() {
               router.replace('/LoginScreen');
             } else {
               Alert.alert('Erro', resultado.error || 'Erro ao fazer logout');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleExcluirPerfil = async () => {
+    if (!user) {
+      Alert.alert('Erro', 'Usuário não encontrado');
+      return;
+    }
+
+    Alert.alert(
+      'Excluir Perfil',
+      'Tem certeza que deseja excluir seu perfil? Esta ação não pode ser desfeita e todos os seus dados serão perdidos permanentemente.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { 
+          text: 'Excluir', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              // Exclui o perfil do Firestore
+              const resultado = await excluirPerfilUsuario(user.uid);
+              
+              if (resultado.success) {
+                // Faz logout após excluir o perfil
+                const logoutResult = await logout();
+                if (logoutResult.success) {
+                  Alert.alert(
+                    'Perfil Excluído',
+                    'Seu perfil foi excluído com sucesso.',
+                    [
+                      {
+                        text: 'OK',
+                        onPress: () => router.replace('/LoginScreen')
+                      }
+                    ]
+                  );
+                } else {
+                  Alert.alert('Aviso', 'Perfil excluído, mas houve erro ao fazer logout. Por favor, faça login novamente.');
+                  router.replace('/LoginScreen');
+                }
+              } else {
+                Alert.alert('Erro', resultado.error || 'Erro ao excluir perfil');
+              }
+            } catch {
+              Alert.alert('Erro', 'Erro inesperado ao excluir perfil');
             }
           }
         }
@@ -391,6 +441,19 @@ export default function ProfileScreen() {
             )}
           </TouchableOpacity>
         </Animated.View>
+
+        <View style={styles.deleteSection}>
+          <TouchableOpacity 
+            style={styles.deleteButton}
+            onPress={handleExcluirPerfil}
+          >
+            <Ionicons name="trash-outline" size={20} color="#dc3545" />
+            <Text style={styles.deleteButtonText}>Excluir Perfil</Text>
+          </TouchableOpacity>
+          <Text style={styles.deleteWarning}>
+            Esta ação não pode ser desfeita
+          </Text>
+        </View>
       </Animated.View>
         </>
       )}
@@ -572,15 +635,32 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 16,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  deleteSection: {
+    marginTop: 32,
     alignItems: 'center',
-    backgroundColor: '#f5f5f5',
+    paddingBottom: 20,
   },
-  loadingText: {
-    marginTop: 16,
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+    borderWidth: 2,
+    borderColor: '#dc3545',
+    borderRadius: 15,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    gap: 8,
+  },
+  deleteButtonText: {
+    color: '#dc3545',
+    fontWeight: '700',
     fontSize: 16,
-    color: '#666',
+  },
+  deleteWarning: {
+    marginTop: 8,
+    fontSize: 12,
+    color: '#999',
+    textAlign: 'center',
   },
 });

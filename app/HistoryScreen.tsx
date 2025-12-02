@@ -4,12 +4,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Alert,
     Animated,
     Image,
+    Modal,
     ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
+    TouchableWithoutFeedback,
     View
 } from 'react-native';
 
@@ -36,6 +39,24 @@ interface ServicoSolicitado {
   data: string;
   status: StatusServico;
   imagem: any;
+}
+
+// Interface que define a estrutura de uma avaliação do cliente
+interface AvaliacaoCliente {
+  categoria: string;
+  nota: number;
+}
+
+// Interface que define a estrutura do perfil do cliente
+interface PerfilCliente {
+  id: number;
+  nome: string;
+  telefone: string;
+  email: string;
+  cidade: string;
+  estado: string;
+  imagem: any;
+  avaliacoes: AvaliacaoCliente[];
 }
 
 // Dados mockados (simulados) de serviços prestados
@@ -99,10 +120,74 @@ const servicosSolicitadosMock: ServicoSolicitado[] = [
     profissional: 'Gilmar Antônio',
     especialidade: 'Calheiro',
     data: '15 out 2025',
-    status: 'rejeitado',
+    status: 'aprovado',
     imagem: require('../assets/calheiro.jpg'),
   },
 ];
+
+// Dados mockados de perfis de clientes com suas avaliações
+const perfisClientesMock: { [key: number]: PerfilCliente } = {
+  1: {
+    id: 1,
+    nome: 'Maria Silva',
+    telefone: '(11) 98765-4321',
+    email: 'maria.silva@email.com',
+    cidade: 'São Paulo',
+    estado: 'SP',
+    imagem: require('../assets/perfil.jpg'),
+    avaliacoes: [
+      { categoria: 'Qualidade do serviço', nota: 5 },
+      { categoria: 'Preço', nota: 4 },
+      { categoria: 'Pontualidade', nota: 5 },
+      { categoria: 'Trato Pessoal', nota: 5 },
+    ],
+  },
+  2: {
+    id: 2,
+    nome: 'João Santos',
+    telefone: '(11) 97654-3210',
+    email: 'joao.santos@email.com',
+    cidade: 'São Paulo',
+    estado: 'SP',
+    imagem: require('../assets/perfil.jpg'),
+    avaliacoes: [
+      { categoria: 'Qualidade do serviço', nota: 3 },
+      { categoria: 'Preço', nota: 2 },
+      { categoria: 'Pontualidade', nota: 3 },
+      { categoria: 'Trato Pessoal', nota: 4 },
+    ],
+  },
+  3: {
+    id: 3,
+    nome: 'Ana Costa',
+    telefone: '(11) 96543-2109',
+    email: 'ana.costa@email.com',
+    cidade: 'São Paulo',
+    estado: 'SP',
+    imagem: require('../assets/perfil.jpg'),
+    avaliacoes: [
+      { categoria: 'Qualidade do serviço', nota: 4 },
+      { categoria: 'Preço', nota: 4 },
+      { categoria: 'Pontualidade', nota: 3 },
+      { categoria: 'Trato Pessoal', nota: 4 },
+    ],
+  },
+  4: {
+    id: 4,
+    nome: 'Carlos Oliveira',
+    telefone: '(11) 95432-1098',
+    email: 'carlos.oliveira@email.com',
+    cidade: 'São Paulo',
+    estado: 'SP',
+    imagem: require('../assets/perfil.jpg'),
+    avaliacoes: [
+      { categoria: 'Qualidade do serviço', nota: 5 },
+      { categoria: 'Preço', nota: 5 },
+      { categoria: 'Pontualidade', nota: 5 },
+      { categoria: 'Trato Pessoal', nota: 5 },
+    ],
+  },
+};
 
 // Componente principal da tela de histórico
 // Exibe os serviços prestados e solicitados pelo usuário
@@ -118,6 +203,21 @@ export default function HistoryScreen() {
   
   // Estado que armazena a lista de serviços solicitados (dados mockados)
   const [servicosSolicitados] = useState<ServicoSolicitado[]>(servicosSolicitadosMock);
+
+  // Estados para o modal de avaliação
+  const [mostrarModalAvaliacao, setMostrarModalAvaliacao] = useState(false);
+  const [servicoAvaliando, setServicoAvaliando] = useState<ServicoPrestado | ServicoSolicitado | null>(null);
+  const [avaliacoes, setAvaliacoes] = useState({
+    qualidade: 0,
+    preco: 0,
+    pontualidade: 0,
+    tratoPessoal: 0,
+  });
+
+  // Estados para o modal de perfil do cliente
+  const [mostrarModalCliente, setMostrarModalCliente] = useState(false);
+  const [clienteSelecionado, setClienteSelecionado] = useState<PerfilCliente | null>(null);
+  const [statusServicoModal, setStatusServicoModal] = useState<StatusServico | null>(null);
 
   // Referência para animação de fade (opacidade) do header e conteúdo
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -192,12 +292,86 @@ export default function HistoryScreen() {
     return 'Pendentes';
   };
 
-  // Função que retorna o texto do badge baseado no status
-  // Retorna o texto no singular para exibir no badge do card
-  const getBadgeText = (status: StatusServico) => {
-    if (status === 'aprovado') return 'Aprovado';
-    if (status === 'rejeitado') return 'Rejeitado';
-    return 'Pendente';
+  // Função que abre o modal de avaliação
+  const abrirModalAvaliacao = (servico: ServicoPrestado | ServicoSolicitado) => {
+    setServicoAvaliando(servico);
+    setAvaliacoes({
+      qualidade: 0,
+      preco: 0,
+      pontualidade: 0,
+      tratoPessoal: 0,
+    });
+    setMostrarModalAvaliacao(true);
+  };
+
+  // Função que fecha o modal de avaliação
+  const fecharModalAvaliacao = () => {
+    setMostrarModalAvaliacao(false);
+    setServicoAvaliando(null);
+    setAvaliacoes({
+      qualidade: 0,
+      preco: 0,
+      pontualidade: 0,
+      tratoPessoal: 0,
+    });
+  };
+
+  // Função que define a avaliação de uma categoria
+  const definirAvaliacao = (categoria: keyof typeof avaliacoes, valor: number) => {
+    setAvaliacoes(prev => ({
+      ...prev,
+      [categoria]: valor,
+    }));
+  };
+
+  // Função que renderiza as estrelas clicáveis para avaliação
+  const renderEstrelasAvaliacao = (categoria: keyof typeof avaliacoes, valorAtual: number) => {
+    return Array.from({ length: 5 }).map((_, index) => {
+      const valor = index + 1;
+      return (
+        <TouchableOpacity
+          key={index}
+          onPress={() => definirAvaliacao(categoria, valor)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={valor <= valorAtual ? 'star' : 'star-outline'}
+            size={28}
+            color={valor <= valorAtual ? '#FFD700' : '#ddd'}
+          />
+        </TouchableOpacity>
+      );
+    });
+  };
+
+  // Função que salva a avaliação
+  const salvarAvaliacao = () => {
+    if (avaliacoes.qualidade === 0 || avaliacoes.preco === 0 || 
+        avaliacoes.pontualidade === 0 || avaliacoes.tratoPessoal === 0) {
+      Alert.alert('Atenção', 'Por favor, avalie todas as categorias.');
+      return;
+    }
+
+    // Aqui você pode salvar a avaliação no Firebase ou fazer o que for necessário
+    Alert.alert('Sucesso', 'Avaliação salva com sucesso!');
+    fecharModalAvaliacao();
+  };
+
+  // Função que abre o modal de perfil do cliente
+  const abrirModalCliente = (servico: ServicoPrestado) => {
+    const cliente = perfisClientesMock[servico.id];
+    if (cliente) {
+      setClienteSelecionado(cliente);
+      setStatusServicoModal(servico.status);
+      setMostrarModalCliente(true);
+    }
+  };
+
+  // Função que fecha o modal de perfil do cliente
+  const fecharModalCliente = () => {
+    setMostrarModalCliente(false);
+    setClienteSelecionado(null);
+    setStatusServicoModal(null);
   };
 
   // Função que retorna os estilos do badge baseado no status
@@ -217,10 +391,20 @@ export default function HistoryScreen() {
   };
 
   // Função que retorna a cor do texto baseado no status
-  // Para serviços rejeitados, usa texto claro; para outros, texto escuro
+  // Todos os textos usam cor escura (preto)
   const getTextColor = (status: StatusServico) => {
-    if (status === 'rejeitado') return styles.textLight;
     return styles.textDark;
+  };
+
+  // Função que retorna o ícone do status
+  const getStatusIcon = (status: StatusServico) => {
+    if (status === 'aprovado') {
+      return <Ionicons name="checkmark-circle" size={20} color="#28a745" />;
+    }
+    if (status === 'rejeitado') {
+      return <Ionicons name="close-circle" size={20} color="#dc3545" />;
+    }
+    return null;
   };
 
   // Função que retorna o estilo do ponto indicador baseado no status
@@ -265,30 +449,30 @@ export default function HistoryScreen() {
             {/* Nome do profissional */}
             <Text style={[styles.nome, getTextColor(servico.status)]}>{servico.nome}</Text>
             
-            {/* Container com número de avaliações e ponto indicador */}
-            <View style={styles.avaliacoesContainer}>
-              <View style={[styles.avaliacoesDot, getDotStyle(servico.status)]} />
-              <Text style={[styles.avaliacoesText, getTextColor(servico.status)]}>
-                {servico.avaliacoes} avaliações
-              </Text>
-            </View>
-            
             {/* Container com estrelas de avaliação */}
             <View style={styles.starsContainer}>
               {renderStars(servico.rating)}
             </View>
           </View>
           
-          {/* Container com botões: badge de status e botão de detalhes */}
+          {/* Container com botões: botão de avaliar e botão de detalhes */}
           <View style={styles.buttonsContainer}>
-            {/* Badge que exibe o status do serviço */}
-            <View style={getBadgeStyle(servico.status)}>
-              <Ionicons name="checkmark-circle" size={16} color="#fff" />
-              <Text style={styles.badgeText}>{getBadgeText(servico.status)}</Text>
-            </View>
+            {/* Botão para avaliar o serviço - não aparece para serviços rejeitados */}
+            {servico.status !== 'rejeitado' && (
+              <TouchableOpacity 
+                style={styles.avaliarButton}
+                onPress={() => abrirModalAvaliacao(servico)}
+              >
+                <Ionicons name="star" size={16} color="#fff" />
+                <Text style={styles.avaliarButtonText}>Avaliar</Text>
+              </TouchableOpacity>
+            )}
             
-            {/* Botão para ver detalhes do serviço */}
-            <TouchableOpacity style={styles.secondaryButton}>
+            {/* Botão para ver detalhes do serviço - abre modal com perfil do cliente */}
+            <TouchableOpacity 
+              style={styles.secondaryButton}
+              onPress={() => abrirModalCliente(servico)}
+            >
               <Ionicons name="information-circle-outline" size={18} color="#D97904" />
               <Text style={styles.secondaryButtonText}>Detalhes</Text>
             </TouchableOpacity>
@@ -335,11 +519,19 @@ export default function HistoryScreen() {
           <Text style={styles.solicitadoData}>{servico.data}</Text>
         </View>
 
-        {/* Badge que exibe o status do serviço */}
-        <View style={getBadgeStyle(servico.status)}>
-          <Ionicons name="checkmark-circle" size={16} color="#fff" />
-          <Text style={styles.badgeText}>{getBadgeText(servico.status)}</Text>
-        </View>
+        {/* Container com botões: botão de avaliar - não aparece para serviços rejeitados */}
+        {servico.status !== 'rejeitado' && (
+          <View style={styles.solicitadoButtonsContainer}>
+            {/* Botão para avaliar o serviço */}
+            <TouchableOpacity 
+              style={styles.avaliarButton}
+              onPress={() => abrirModalAvaliacao(servico)}
+            >
+              <Ionicons name="star" size={16} color="#fff" />
+              <Text style={styles.avaliarButtonText}>Avaliar</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </Animated.View>
     );
   };
@@ -424,8 +616,8 @@ export default function HistoryScreen() {
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
           >
-            {/* Itera sobre os status (aprovado, pendente, rejeitado) */}
-            {(['aprovado', 'pendente', 'rejeitado'] as StatusServico[]).map((status) => {
+            {/* Itera sobre os status (aprovado, rejeitado) - pendente removido */}
+            {(['aprovado', 'rejeitado'] as StatusServico[]).map((status) => {
               const lista = separarServicosPrestados[status];
               // Se não houver serviços com este status, não renderiza nada
               if (!lista.length) {
@@ -434,8 +626,11 @@ export default function HistoryScreen() {
 
               return (
                 <View key={status} style={styles.statusSection}>
-                  {/* Título da seção baseado no status */}
-                  <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
+                  {/* Título da seção baseado no status com ícone */}
+                  <View style={styles.statusTitleContainer}>
+                    {getStatusIcon(status)}
+                    <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
+                  </View>
                   {/* Renderiza cada card de serviço prestado */}
                   {lista.map((servico) => (
                     <View key={servico.id} style={styles.cardWrapper}>
@@ -474,6 +669,190 @@ export default function HistoryScreen() {
           </ScrollView>
         )}
       </Animated.View>
+
+      {/* Modal de Avaliação */}
+      <Modal
+        visible={mostrarModalAvaliacao}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={fecharModalAvaliacao}
+      >
+        <TouchableWithoutFeedback onPress={fecharModalAvaliacao}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalContent}>
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalHeaderLeft}>
+                    <Ionicons name="star" size={32} color="#D97904" />
+                    <Text style={styles.modalTitle}>Avaliar Serviço</Text>
+                  </View>
+                  <TouchableOpacity 
+                    onPress={fecharModalAvaliacao}
+                    style={styles.closeButton}
+                  >
+                    <Ionicons name="close" size={24} color="#666" />
+                  </TouchableOpacity>
+                </View>
+
+                {servicoAvaliando && (
+                  <Text style={styles.modalSubtitle}>
+                    {('nome' in servicoAvaliando ? servicoAvaliando.nome : servicoAvaliando.profissional)}
+                  </Text>
+                )}
+
+                <ScrollView style={styles.avaliacoesList} showsVerticalScrollIndicator={false}>
+                  {/* Qualidade do serviço */}
+                  <View style={styles.categoriaAvaliacao}>
+                    <Text style={styles.categoriaLabel}>Qualidade do serviço</Text>
+                    <View style={styles.estrelasContainer}>
+                      {renderEstrelasAvaliacao('qualidade', avaliacoes.qualidade)}
+                    </View>
+                  </View>
+
+                  {/* Preço */}
+                  <View style={styles.categoriaAvaliacao}>
+                    <Text style={styles.categoriaLabel}>Preço</Text>
+                    <View style={styles.estrelasContainer}>
+                      {renderEstrelasAvaliacao('preco', avaliacoes.preco)}
+                    </View>
+                  </View>
+
+                  {/* Pontualidade */}
+                  <View style={styles.categoriaAvaliacao}>
+                    <Text style={styles.categoriaLabel}>Pontualidade</Text>
+                    <View style={styles.estrelasContainer}>
+                      {renderEstrelasAvaliacao('pontualidade', avaliacoes.pontualidade)}
+                    </View>
+                  </View>
+
+                  {/* Trato Pessoal */}
+                  <View style={styles.categoriaAvaliacao}>
+                    <Text style={styles.categoriaLabel}>Trato Pessoal</Text>
+                    <View style={styles.estrelasContainer}>
+                      {renderEstrelasAvaliacao('tratoPessoal', avaliacoes.tratoPessoal)}
+                    </View>
+                  </View>
+                </ScrollView>
+
+                <View style={styles.modalButtons}>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.modalButtonCancel]}
+                    onPress={fecharModalAvaliacao}
+                  >
+                    <Text style={styles.modalButtonCancelText}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modalButton, styles.modalButtonConfirm]}
+                    onPress={salvarAvaliacao}
+                  >
+                    <Text style={styles.modalButtonConfirmText}>Salvar</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      {/* Modal de Perfil do Cliente */}
+      <Modal
+        visible={mostrarModalCliente}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={fecharModalCliente}
+      >
+        <View style={styles.modalOverlay} pointerEvents="box-none">
+          <TouchableWithoutFeedback onPress={fecharModalCliente}>
+            <View style={styles.modalOverlayTouchable} />
+          </TouchableWithoutFeedback>
+          <View style={styles.modalContentCliente} pointerEvents="box-none">
+            <View style={styles.modalContentClienteInner}>
+              <ScrollView 
+                contentContainerStyle={styles.modalContentClienteScroll}
+                showsVerticalScrollIndicator={false}
+                nestedScrollEnabled={true}
+                bounces={false}
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onStartShouldSetResponderCapture={() => true}
+                onMoveShouldSetResponderCapture={() => true}
+              >
+                <View style={styles.modalHeader}>
+                  <View style={styles.modalHeaderLeft}>
+                    <Ionicons name="person" size={32} color="#D97904" />
+                    <Text style={styles.modalTitle}>Perfil do Cliente</Text>
+                  </View>
+                  <TouchableOpacity 
+                    onPress={fecharModalCliente}
+                    style={styles.closeButton}
+                  >
+                    <Ionicons name="close" size={24} color="#666" />
+                  </TouchableOpacity>
+                </View>
+
+                {clienteSelecionado && (
+                  <>
+                    {/* Informações do Cliente */}
+                    <View style={styles.clienteInfoCard}>
+                      <Image 
+                        source={clienteSelecionado.imagem} 
+                        style={styles.clienteImage} 
+                      />
+                      <Text style={styles.clienteNome}>{clienteSelecionado.nome}</Text>
+                      {/* Informações confidenciais só para serviços aprovados */}
+                      {statusServicoModal === 'aprovado' && (
+                        <View style={styles.clienteDetails}>
+                          <View style={styles.clienteDetailItem}>
+                            <Ionicons name="call" size={16} color="#666" />
+                            <Text style={styles.clienteDetailText}>{clienteSelecionado.telefone}</Text>
+                          </View>
+                          <View style={styles.clienteDetailItem}>
+                            <Ionicons name="mail" size={16} color="#666" />
+                            <Text style={styles.clienteDetailText}>{clienteSelecionado.email}</Text>
+                          </View>
+                          <View style={styles.clienteDetailItem}>
+                            <Ionicons name="location" size={16} color="#666" />
+                            <Text style={styles.clienteDetailText}>
+                              {clienteSelecionado.cidade}, {clienteSelecionado.estado}
+                            </Text>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* Avaliações do Cliente */}
+                    <View style={styles.avaliacoesSection}>
+                      <Text style={styles.avaliacoesSectionTitle}>Avaliações Recebidas</Text>
+                      {clienteSelecionado.avaliacoes.map((avaliacao, index) => (
+                        <View key={index} style={styles.avaliacaoItem}>
+                          <Text style={styles.avaliacaoCategoria}>{avaliacao.categoria}</Text>
+                          <View style={styles.estrelasContainerAvaliacao}>
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Ionicons
+                                key={i}
+                                name={i < avaliacao.nota ? 'star' : 'star-outline'}
+                                size={20}
+                                color={i < avaliacao.nota ? '#FFD700' : '#ddd'}
+                              />
+                            ))}
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                )}
+
+                <TouchableOpacity
+                  style={[styles.modalButton, styles.modalButtonConfirm]}
+                  onPress={fecharModalCliente}
+                >
+                  <Text style={styles.modalButtonConfirmText}>Fechar</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -542,7 +921,7 @@ const styles = StyleSheet.create({
   },
   // Texto do botão de aba: tamanho médio, peso médio e cor laranja
   tabButtonText: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
     color: '#D97904',
   },
@@ -562,12 +941,18 @@ const styles = StyleSheet.create({
   statusSection: {
     marginBottom: 28,
   },
+  // Container do título da seção: layout horizontal com ícone e texto
+  statusTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
   // Título da seção de status: texto grande, negrito e escuro
   statusTitle: {
     fontSize: 18,
     fontWeight: '700',
     color: '#333',
-    marginBottom: 16,
   },
   // Wrapper do card: espaçamento inferior entre cards
   cardWrapper: {
@@ -594,9 +979,9 @@ const styles = StyleSheet.create({
   cardPendente: {
     backgroundColor: '#fff5d6',
   },
-  // Estilo do card quando o serviço está rejeitado: fundo vermelho claro
+  // Estilo do card quando o serviço está rejeitado: fundo branco
   cardRejeitado: {
-    backgroundColor: '#f8d7da',
+    backgroundColor: '#fff',
   },
   // Imagem do perfil: tamanho médio com bordas arredondadas
   profileImage: {
@@ -775,5 +1160,248 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
     paddingHorizontal: 24,
+  },
+  // Botão de avaliar: estilo laranja similar ao badge
+  avaliarButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: '#D97904',
+  },
+  // Texto do botão de avaliar: branco, pequeno e negrito
+  avaliarButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  // Container de botões para serviços solicitados
+  solicitadoButtonsContainer: {
+    alignItems: 'flex-end',
+  },
+  // Overlay do modal: fundo escuro semi-transparente
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  // Conteúdo do modal: fundo branco com bordas arredondadas
+  modalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  // Header do modal: layout horizontal com espaço entre itens
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  // Lado esquerdo do header do modal
+  modalHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  // Título do modal: texto grande e negrito
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 12,
+  },
+  // Subtítulo do modal: nome do profissional
+  modalSubtitle: {
+    fontSize: 16,
+    color: '#666',
+    marginBottom: 20,
+    fontWeight: '600',
+  },
+  // Botão de fechar do modal
+  closeButton: {
+    padding: 4,
+    borderRadius: 20,
+    backgroundColor: '#f0f0f0',
+  },
+  // Lista de avaliações no modal
+  avaliacoesList: {
+    maxHeight: 300,
+  },
+  // Categoria de avaliação: espaçamento vertical
+  categoriaAvaliacao: {
+    marginBottom: 24,
+  },
+  // Label da categoria: texto médio e escuro
+  categoriaLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 12,
+  },
+  // Container de estrelas: layout horizontal com espaçamento
+  estrelasContainer: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  // Container de botões do modal: layout horizontal com espaçamento
+  modalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+  },
+  // Botão base do modal: flexível com padding e bordas arredondadas
+  modalButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Botão cancelar: fundo cinza claro
+  modalButtonCancel: {
+    backgroundColor: '#f0f0f0',
+    borderWidth: 1,
+    borderColor: '#ddd',
+  },
+  // Botão confirmar: fundo laranja
+  modalButtonConfirm: {
+    backgroundColor: '#D97904',
+    shadowColor: '#D97904',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  // Texto do botão cancelar: cinza escuro
+  modalButtonCancelText: {
+    color: '#666',
+    fontWeight: '600',
+    fontSize: 16,
+  },
+  // Texto do botão confirmar: branco
+  modalButtonConfirmText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  // Área tocável do overlay para fechar o modal
+  modalOverlayTouchable: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  // Conteúdo do modal de cliente: scrollável
+  modalContentCliente: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '85%',
+    zIndex: 1,
+  },
+  modalContentClienteInner: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+    maxHeight: '85%',
+  },
+  modalContentClienteScroll: {
+    padding: 24,
+  },
+  // Card de informações do cliente
+  clienteInfoCard: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 15,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  // Imagem do cliente
+  clienteImage: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    borderWidth: 3,
+    borderColor: '#D97904',
+    marginBottom: 16,
+  },
+  // Nome do cliente
+  clienteNome: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 16,
+  },
+  // Container de detalhes do cliente
+  clienteDetails: {
+    width: '100%',
+    gap: 12,
+  },
+  // Item de detalhe do cliente
+  clienteDetailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  // Texto de detalhe do cliente
+  clienteDetailText: {
+    fontSize: 14,
+    color: '#666',
+  },
+  // Seção de avaliações
+  avaliacoesSection: {
+    marginBottom: 24,
+  },
+  // Título da seção de avaliações
+  avaliacoesSectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 16,
+  },
+  // Item de avaliação
+  avaliacaoItem: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+  },
+  // Categoria da avaliação
+  avaliacaoCategoria: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  // Container de estrelas na avaliação
+  estrelasContainerAvaliacao: {
+    flexDirection: 'row',
+    gap: 4,
   },
 });
