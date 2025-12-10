@@ -19,6 +19,17 @@ import {
 } from 'react-native';
 import { useAuth, useSolicitacoes, useUsuarios, useAvaliacoes } from '../hooks/useFirebase';
 
+// Mapeamento de imagens mockadas por ID do profissional
+const imagensMockadas: { [key: string]: any } = {
+  '1': require('../assets/calheiro.jpg'), // Gilmar Antônio (Calheiro)
+  '2': require('../assets/mario.jpg'), // Mario Mario (Encanador)
+  // Eletricistas
+  '3': require('../assets/eletricista1.jpg'),
+  '4': require('../assets/eletricista2.jpg'),
+  '5': require('../assets/eletricista3.jpg'),
+  '6': require('../assets/eletricista4.jpg'),
+};
+
 // Componente da tela de solicitação de contato
 // Permite que o usuário envie uma mensagem solicitando contato com um profissional
 export default function RequestContactScreen() {
@@ -41,17 +52,6 @@ export default function RequestContactScreen() {
     'Trato Pessoal': number;
   } | null>(null);
   const [carregandoAvaliacoes, setCarregandoAvaliacoes] = useState(true);
-
-  // Mapeamento de imagens mockadas por ID do profissional
-  const imagensMockadas: { [key: string]: any } = {
-    '1': require('../assets/calheiro.jpg'), // Gilmar Antônio (Calheiro)
-    '2': require('../assets/mario.jpg'), // Mario Mario (Encanador)
-    // Eletricistas
-    '3': require('../assets/eletricista1.jpg'),
-    '4': require('../assets/eletricista2.jpg'),
-    '5': require('../assets/eletricista3.jpg'),
-    '6': require('../assets/eletricista4.jpg'),
-  };
 
   // Memoiza os dados do profissional baseado nos parâmetros da rota ou valores padrão
   const profissional = React.useMemo(() => {
@@ -234,10 +234,11 @@ export default function RequestContactScreen() {
       try {
         const perfilResult = await buscarPerfilUsuario(user.uid);
         if (perfilResult.success && perfilResult.data) {
-          telefoneUsuario = perfilResult.data.telefone || '';
-          nomeUsuario = perfilResult.data.nome || user.displayName || 'Usuário';
+          const perfil = perfilResult.data as any;
+          telefoneUsuario = perfil.telefone || '';
+          nomeUsuario = perfil.nome || user.displayName || 'Usuário';
         }
-      } catch (error) {
+      } catch {
         console.log('Não foi possível buscar dados do perfil');
       }
 
@@ -265,7 +266,7 @@ export default function RequestContactScreen() {
       } else {
         Alert.alert('Erro', resultado.error || 'Erro ao enviar solicitação');
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Erro', 'Erro inesperado ao enviar solicitação');
     } finally {
       setEnviando(false);

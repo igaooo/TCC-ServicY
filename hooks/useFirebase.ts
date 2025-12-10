@@ -639,27 +639,33 @@ export const useAvaliacoes = () => {
 
   const buscarAvaliacoesProfissional = async (profissionalId: string) => {
     if (!db) {
-      return { success: false, error: 'Firebase não foi inicializado' };
+      return { success: false, error: 'Firebase não foi inicializado', data: [] };
     }
 
-    setLoading(true);
     try {
+      // Busca sem orderBy para evitar problemas com índices, ordena manualmente depois
       const q = query(
         collection(db, 'avaliacoes'),
-        where('profissionalId', '==', profissionalId),
-        orderBy('criadoEm', 'desc')
+        where('profissionalId', '==', profissionalId)
       );
+      
       const querySnapshot = await getDocs(q);
-      const dados = querySnapshot.docs.map(doc => ({
+      let dados = querySnapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
       
+      // Ordena manualmente por data de criação (mais recente primeiro)
+      dados = dados.sort((a: any, b: any) => {
+        const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+        const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+        return dataB.getTime() - dataA.getTime();
+      });
+      
       return { success: true, data: dados };
     } catch (error: any) {
-      return { success: false, error: error.message || 'Erro ao buscar avaliações' };
-    } finally {
-      setLoading(false);
+      console.error('Erro ao buscar avaliações:', error);
+      return { success: false, error: error.message || 'Erro ao buscar avaliações', data: [] };
     }
   };
 

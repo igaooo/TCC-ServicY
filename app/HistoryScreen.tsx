@@ -388,6 +388,8 @@ export default function HistoryScreen() {
                   imagem: dadosUsuario?.fotoPerfil || null,
                   usuarioId: solicitacao.usuarioId,
                   solicitacaoId: solicitacao.id,
+                  // Para avaliar: o profissionalId é o ID do profissional logado (que está recebendo a solicitação)
+                  profissionalId: profissionalId,
                   telefone: statusFormatado === 'aprovado' ? (dadosUsuario?.telefone || solicitacao.telefoneUsuario || '') : '',
                   email: statusFormatado === 'aprovado' ? (dadosUsuario?.email || solicitacao.emailUsuario || '') : '',
                   cidade: (dadosUsuario?.cidade && String(dadosUsuario.cidade).trim()) || '',
@@ -541,12 +543,33 @@ export default function HistoryScreen() {
       const notaMedia = (avaliacoes.qualidade + avaliacoes.preco + avaliacoes.pontualidade + avaliacoes.tratoPessoal) / 4;
       
       // Pega o ID do profissional (pode vir de diferentes campos dependendo se é serviço prestado ou solicitado)
-      const profissionalId = (servicoAvaliando as any).profissionalId || (servicoAvaliando as any).id?.toString();
+      // Para serviços solicitados: profissionalId está no objeto
+      // Para serviços prestados: precisamos verificar o userId do serviço e buscar o profissionalId
+      let profissionalId = (servicoAvaliando as any).profissionalId;
+      
+      // Se não encontrou e é serviço prestado, tenta buscar o profissionalId pelo userId
+      if (!profissionalId && (servicoAvaliando as any).usuarioId) {
+        try {
+          const resultadoProfissional = await verificarSeEhProfissional((servicoAvaliando as any).usuarioId);
+          if (resultadoProfissional.success && resultadoProfissional.isProfessional && resultadoProfissional.profissional) {
+            profissionalId = resultadoProfissional.profissional.id;
+          }
+        } catch (error) {
+          console.warn('Erro ao buscar profissionalId:', error);
+        }
+      }
+      
+      // Fallback: tenta usar o ID do serviço (não recomendado, mas pode funcionar em alguns casos)
+      if (!profissionalId) {
+        profissionalId = (servicoAvaliando as any).id?.toString();
+      }
       
       if (!profissionalId) {
-        Alert.alert('Erro', 'Não foi possível identificar o profissional.');
+        Alert.alert('Erro', 'Não foi possível identificar o profissional. Certifique-se de que o serviço foi associado a um profissional.');
         return;
       }
+      
+      console.log('📝 Salvando avaliação para profissional:', profissionalId);
 
       // Salva a avaliação no Firebase
       const resultado = await criarAvaliacao(

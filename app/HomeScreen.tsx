@@ -51,8 +51,8 @@ export default function HomeScreen() {
   
   // Estado para solicitações pendentes do Firebase
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState<any[]>([]);
-  const [carregandoSolicitacoes, setCarregandoSolicitacoes] = useState(false);
-  const [ehProfissional, setEhProfissional] = useState(false);
+  const [, setCarregandoSolicitacoes] = useState(false);
+  const [, setEhProfissional] = useState(false);
   const [profissionalId, setProfissionalId] = useState<string | null>(null);
   
   // Animações
@@ -69,7 +69,7 @@ export default function HomeScreen() {
   // Refs para evitar carregamentos repetidos
   const profissionaisCarregadosRef = useRef(false);
   const perfilCarregadoRef = useRef(false);
-  const profissionalVerificadoRef = useRef(false);
+  const profissionalVerificadoRef = useRef<string | null>(null);
   const ultimoProfissionalIdRef = useRef<string | null>(null);
 
   // Função que carrega a lista de profissionais do Firebase
@@ -246,14 +246,13 @@ export default function HomeScreen() {
   useEffect(() => {
     // Reseta flags quando o usuário muda
     if (user?.uid) {
-      const currentUserId = user.uid;
       if (perfilCarregadoRef.current && !usuarioData) {
         perfilCarregadoRef.current = false;
       }
     } else {
       perfilCarregadoRef.current = false;
       profissionaisCarregadosRef.current = false;
-      profissionalVerificadoRef.current = '';
+      profissionalVerificadoRef.current = null;
       ultimoProfissionalIdRef.current = null;
     }
 
@@ -291,41 +290,22 @@ export default function HomeScreen() {
     router.push('/ProfessionalRegistrationScreen');
   };
 
-  // Memoiza a lista de profissionais populares, usando dados do Firebase ou fallback estático
+  // Memoiza a lista de profissionais populares, usando dados do Firebase
   const profissionaisPopulares = useMemo(() => {
     if (profissionais.length > 0) {
       return profissionais.map(prof => ({
         id: prof.id,
         nome: prof.nome,
         especialidade: prof.especialidade,
-        imagem: prof.imagem || require('../assets/default_profile.jpg'),
+        imagem: prof.imagem ? { uri: prof.imagem } : require('../assets/default_profile.jpg'),
         avaliacao: prof.avaliacao || 4.0,
         nota: prof.avaliacao || 4.0,
         avaliacaoPercent: `${Math.round((prof.avaliacao || 4.0) * 20)}%`,
       }));
     }
     
-    // Dados estáticos como fallback
-    return [
-      {
-        id: 1,
-        nome: 'Gilmar Antônio',
-        especialidade: 'Calheiro',
-        imagem: require('../assets/calheiro.jpg'),
-        avaliacao: 4.5,
-        nota: 4.5,
-        avaliacaoPercent: '90%',
-      },
-      {
-        id: 2,
-        nome: 'Mario Mario',
-        especialidade: 'Encanador',
-        imagem: require('../assets/mario.jpg'),
-        avaliacao: 4.8,
-        nota: 4.8,
-        avaliacaoPercent: '96%',
-      },
-    ];
+    // Retorna array vazio quando não houver profissionais
+    return [];
   }, [profissionais]);
 
   useEffect(() => {
@@ -849,7 +829,7 @@ export default function HomeScreen() {
           <View style={styles.emptyContainer}>
             <Ionicons name="person-outline" size={48} color="#D97904" style={{ opacity: 0.5 }} />
             <Text style={styles.emptyText}>Nenhum profissional encontrado</Text>
-            <Text style={styles.emptySubtext}>Use o "Seed de dados" no menu para adicionar profissionais de exemplo</Text>
+            <Text style={styles.emptySubtext}>Adicione profissionais de exemplo no banco.</Text>
           </View>
         ) : (
           <FlatList

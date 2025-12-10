@@ -64,20 +64,21 @@ export default function LoginScreen() {
 
   return (
     <LinearGradient colors={['#fff', '#fef3eb']} style={styles.container}>
-      <View style={styles.logoContainer}>
-        <Image
-          source={require('../assets/Logo.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-      </View>
-      
-      <View style={styles.header}>
-        <Text style={styles.titulo}>Bem-vindo</Text>
-        <Text style={styles.subtitulo}>
-          Entre com sua conta para continuar
-        </Text>
-      </View>
+      <View style={styles.content}>
+        <View style={styles.logoContainer}>
+          <Image
+            source={require('../assets/Logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
+        </View>
+        
+        <View style={styles.header}>
+          <Text style={styles.titulo}>Bem-vindo</Text>
+          <Text style={styles.subtitulo}>
+            Entre com sua conta para continuar
+          </Text>
+        </View>
 
       <TextInput
         style={styles.input}
@@ -147,6 +148,7 @@ export default function LoginScreen() {
         visible={showForgotModal}
         onClose={() => setShowForgotModal(false)}
       />
+      </View>
     </LinearGradient>
   );
 }
@@ -154,16 +156,20 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  content: {
+    flex: 1,
     padding: 24,
     justifyContent: 'center',
   },
   logoContainer: {
     alignItems: 'center',
-    marginBottom: 20,
+    justifyContent: 'center',
+    marginBottom: 30,
   },
   logo: {
-    width: 120,
-    height: 120,
+    width: 150,
+    height: 150,
   },
   header: {
     marginBottom: 40,

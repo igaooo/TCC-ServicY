@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { collection, addDoc, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { useFirebaseContext } from '../config/FirebaseProvider';
+import { useAuth } from '../hooks/useFirebase';
 
 // Dados dos profissionais de exemplo
 const profissionais = [
@@ -282,6 +283,7 @@ const profissionais = [
 export default function SeedDataScreen() {
   const router = useRouter();
   const { db } = useFirebaseContext();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState('');
   const [results, setResults] = useState({ success: 0, error: 0 });
@@ -378,6 +380,11 @@ export default function SeedDataScreen() {
       return;
     }
 
+    if (!user?.uid) {
+      Alert.alert('Erro', 'Você precisa estar logado para executar o seed!');
+      return;
+    }
+
     Alert.alert(
       'Confirmar',
       `Deseja adicionar ${profissionais.length} profissionais ao banco de dados?`,
@@ -390,6 +397,7 @@ export default function SeedDataScreen() {
             setResults({ success: 0, error: 0 });
             let sucessos = 0;
             let erros = 0;
+            let avaliacoesCriadas = 0;
 
             for (let i = 0; i < profissionais.length; i++) {
               const profissional = profissionais[i];
@@ -398,6 +406,8 @@ export default function SeedDataScreen() {
                 
                 const profissionalComTimestamp = {
                   ...profissional,
+                  // Adiciona userId para garantir que o usuário logado seja o "dono" do profissional
+                  userId: user.uid,
                   criadoEm: new Date(),
                   atualizadoEm: new Date()
                 };
@@ -413,40 +423,44 @@ export default function SeedDataScreen() {
                 
                 // Gera avaliações que, em média, resultem na nota do profissional
                 for (let j = 0; j < numAvaliacoes; j++) {
-                  // Variação de ±0.3 em torno da média para criar variação realista
-                  const variacao = (Math.random() - 0.5) * 0.6; // -0.3 a +0.3
-                  const notaBase = Math.max(1, Math.min(5, avaliacaoMedia + variacao));
-                  
-                  // Gera notas para cada categoria com pequena variação entre elas
-                  const qualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
-                  const preco = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
-                  const pontualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
-                  const tratoPessoal = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
-                  
-                  // Calcula nota média das categorias
-                  const notaMedia = (qualidade + preco + pontualidade + tratoPessoal) / 4;
-                  
-                  // ID fictício de usuário (já que não temos usuários reais no seed)
-                  const usuarioIdFicticio = `usuario_seed_${i}_${j}`;
-                  
-                  // Cria a avaliação
-                  await addDoc(collection(db, 'avaliacoes'), {
-                    profissionalId: profissionalId,
-                    usuarioId: usuarioIdFicticio,
-                    nota: Math.round(notaMedia * 10) / 10, // Arredonda para 1 casa decimal
-                    categorias: {
-                      qualidade: Math.round(qualidade * 10) / 10,
-                      preco: Math.round(preco * 10) / 10,
-                      pontualidade: Math.round(pontualidade * 10) / 10,
-                      tratoPessoal: Math.round(tratoPessoal * 10) / 10
-                    },
-                    criadoEm: new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000) // Data aleatória nos últimos 365 dias
-                  });
+                  try {
+                    // Variação de ±0.3 em torno da média para criar variação realista
+                    const variacao = (Math.random() - 0.5) * 0.6; // -0.3 a +0.3
+                    const notaBase = Math.max(1, Math.min(5, avaliacaoMedia + variacao));
+                    
+                    // Gera notas para cada categoria com pequena variação entre elas
+                    const qualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                    const preco = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                    const pontualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                    const tratoPessoal = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                    
+                    // Calcula nota média das categorias
+                    const notaMediaCalculada = (qualidade + preco + pontualidade + tratoPessoal) / 4;
+                    
+                    // Usa o userId do usuário autenticado (conforme regras do Firestore)
+                    // Isso permite que as avaliações sejam criadas corretamente
+                    await addDoc(collection(db, 'avaliacoes'), {
+                      profissionalId: profissionalId,
+                      usuarioId: user.uid, // Usa o userId do usuário autenticado
+                      nota: Math.round(notaMediaCalculada * 10) / 10, // Arredonda para 1 casa decimal
+                      categorias: {
+                        qualidade: Math.round(qualidade * 10) / 10,
+                        preco: Math.round(preco * 10) / 10,
+                        pontualidade: Math.round(pontualidade * 10) / 10,
+                        tratoPessoal: Math.round(tratoPessoal * 10) / 10
+                      },
+                      criadoEm: new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000) // Data aleatória nos últimos 365 dias
+                    });
+                    avaliacoesCriadas++;
+                  } catch (errorAvaliacao: any) {
+                    console.error(`Erro ao criar avaliação ${j + 1} para ${profissional.nome}:`, errorAvaliacao);
+                    // Continua mesmo se uma avaliação falhar
+                  }
                 }
                 
                 sucessos++;
                 setResults({ success: sucessos, error: erros });
-              } catch (error) {
+              } catch (error: any) {
                 console.error(`Erro ao adicionar ${profissional.nome}:`, error);
                 erros++;
                 setResults({ success: sucessos, error: erros });
@@ -458,7 +472,7 @@ export default function SeedDataScreen() {
             
             Alert.alert(
               'Seed Concluído!',
-              `✅ Sucessos: ${sucessos}\n❌ Erros: ${erros}\n📦 Total: ${profissionais.length}`,
+              `✅ Sucessos: ${sucessos}\n❌ Erros: ${erros}\n📦 Total: ${profissionais.length}\n⭐ Avaliações criadas: ${avaliacoesCriadas}`,
               [{ text: 'OK' }]
             );
           }

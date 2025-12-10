@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useAuth, useUsuarios } from '../hooks/useFirebase';
+import { useAuth, useUsuarios, useProfissionais, useAvaliacoes, useSolicitacoes } from '../hooks/useFirebase';
 
 // Interface que define a estrutura de uma avaliação recente recebida
 interface AvaliacaoRecente {
@@ -92,12 +93,16 @@ export default function ResultsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { buscarPerfilUsuario } = useUsuarios();
+  const { verificarSeEhProfissional } = useProfissionais();
+  const { buscarAvaliacoesProfissional } = useAvaliacoes();
+  const { buscarSolicitacoesProfissional } = useSolicitacoes();
   
   // Estado que armazena o nome do profissional para exibição
   const [nomeProfissional, setNomeProfissional] = useState('Profissional');
   
-  // Estado com os dados do dashboard (dados mockados)
-  const [dadosDashboard] = useState<DashboardData>(DADOS_PADRAO);
+  // Estado com os dados do dashboard
+  const [dadosDashboard, setDadosDashboard] = useState<DashboardData>(DADOS_PADRAO);
+  const [carregando, setCarregando] = useState(true);
 
   // Referências para animações de fade e slide
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -119,53 +124,260 @@ export default function ResultsScreen() {
     ]).start();
   }, [fadeAnim, slideAnim]);
 
-  // Efeito que carrega o perfil do usuário e extrai o primeiro nome
+  // Ref para evitar múltiplas execuções
+  const carregandoRef = useRef(false);
+  const ultimoUserIdCarregadoRef = useRef<string | null>(null);
+
+  // Efeito que carrega os dados reais do dashboard
   useEffect(() => {
     let ativo = true;
 
-    const carregarPerfil = async () => {
-      if (!user) {
-        setNomeProfissional('Profissional');
+    const carregarDashboard = async () => {
+      if (!user?.uid) {
+        setCarregando(false);
         return;
       }
 
-      try {
-        // Busca o perfil do usuário no Firestore
-        const resultado = await buscarPerfilUsuario(user.uid);
+      // Evita múltiplas execuções para o mesmo usuário
+      if (carregandoRef.current || ultimoUserIdCarregadoRef.current === user.uid) {
+        return;
+      }
 
-        // Verifica se o componente ainda está montado antes de atualizar o estado
-        if (!ativo) {
+      carregandoRef.current = true;
+      ultimoUserIdCarregadoRef.current = user.uid;
+      setCarregando(true);
+
+      try {
+        // 1. Busca o perfil do usuário
+        const resultadoPerfil = await buscarPerfilUsuario(user.uid);
+        
+        if (ativo) {
+          if (resultadoPerfil.success && resultadoPerfil.data && 'nome' in resultadoPerfil.data && resultadoPerfil.data.nome) {
+            const primeiroNome = String(resultadoPerfil.data.nome).split(' ')[0];
+            setNomeProfissional(primeiroNome);
+          } else if (user.displayName) {
+            const primeiroNome = user.displayName.split(' ')[0];
+            setNomeProfissional(primeiroNome);
+          }
+        }
+
+        // 2. Verifica se é profissional
+        const resultadoProfissional = await verificarSeEhProfissional(user.uid);
+        
+        if (!resultadoProfissional.success || !resultadoProfissional.isProfessional || !resultadoProfissional.profissional) {
+          // Se não é profissional, define dados vazios e para o loading
+          if (ativo) {
+            setDadosDashboard({
+              totalServicos: 0,
+              servicosMes: 0,
+              avaliacaoMedia: 0,
+              totalAvaliacoes: 0,
+              taxaResposta: 0,
+              tempoMedioResposta: '0min',
+              metaServicos: {
+                atual: 0,
+                objetivo: 20
+              },
+              avaliacoesRecentes: [],
+              distribuicaoAvaliacoes: [
+                { nota: 5, quantidade: 0 },
+                { nota: 4, quantidade: 0 },
+                { nota: 3, quantidade: 0 },
+                { nota: 2, quantidade: 0 },
+                { nota: 1, quantidade: 0 },
+              ]
+            });
+            setCarregando(false);
+            carregandoRef.current = false;
+          }
           return;
         }
 
-        // Extrai o primeiro nome do perfil ou do displayName
-        if (resultado.success && resultado.data && 'nome' in resultado.data && resultado.data.nome) {
-          const primeiroNome = String(resultado.data.nome).split(' ')[0];
-          setNomeProfissional(primeiroNome);
-        } else if (user.displayName) {
-          const primeiroNome = user.displayName.split(' ')[0];
-          setNomeProfissional(primeiroNome);
+        const profissionalId = resultadoProfissional.profissional.id;
+
+        // 3. Busca todas as solicitações do profissional
+        const resultadoSolicitacoes = await buscarSolicitacoesProfissional(profissionalId, false);
+        const todasSolicitacoes = resultadoSolicitacoes.success && resultadoSolicitacoes.data ? resultadoSolicitacoes.data : [];
+        
+        // Calcula serviços do mês atual
+        const agora = new Date();
+        const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
+        const servicosMes = todasSolicitacoes.filter((s: any) => {
+          const dataCriacao = s.criadoEm?.toDate ? s.criadoEm.toDate() : new Date(s.criadoEm || 0);
+          return dataCriacao >= inicioMes;
+        }).length;
+
+        // 4. Busca todas as avaliações do profissional
+        const resultadoAvaliacoes = await buscarAvaliacoesProfissional(profissionalId);
+        const todasAvaliacoes = resultadoAvaliacoes.success && resultadoAvaliacoes.data ? resultadoAvaliacoes.data : [];
+
+        // Calcula média de avaliações
+        let avaliacaoMedia = 0;
+        if (todasAvaliacoes.length > 0) {
+          const somaNotas = todasAvaliacoes.reduce((acc: number, av: any) => acc + (av.nota || 0), 0);
+          avaliacaoMedia = somaNotas / todasAvaliacoes.length;
+        }
+
+        // Calcula distribuição de avaliações
+        const distribuicao: DistribuicaoAvaliacoes[] = [
+          { nota: 5, quantidade: 0 },
+          { nota: 4, quantidade: 0 },
+          { nota: 3, quantidade: 0 },
+          { nota: 2, quantidade: 0 },
+          { nota: 1, quantidade: 0 },
+        ];
+
+        todasAvaliacoes.forEach((av: any) => {
+          const notaArredondada = Math.round(av.nota || 0);
+          if (notaArredondada >= 1 && notaArredondada <= 5) {
+            distribuicao[5 - notaArredondada].quantidade += 1;
+          }
+        });
+
+        // Busca avaliações recentes (últimas 10) com comentários
+        const avaliacoesRecentesFormatadas: AvaliacaoRecente[] = [];
+        
+        // Limita a busca a no máximo 10 avaliações para evitar muitas chamadas
+        if (todasAvaliacoes.length > 0) {
+          const avaliacoesComentarios = todasAvaliacoes
+            .filter((av: any) => av.comentario && av.comentario.trim())
+            .sort((a: any, b: any) => {
+              const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+              const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+              return dataB.getTime() - dataA.getTime();
+            })
+            .slice(0, 10);
+
+          // Busca nomes dos clientes apenas para avaliações com comentários
+          for (const avaliacao of avaliacoesComentarios) {
+            if (!ativo) break; // Para se o componente foi desmontado
+            
+            try {
+              const perfilResult = await buscarPerfilUsuario(avaliacao.usuarioId);
+              const nomeCliente = perfilResult.success && perfilResult.data?.nome 
+                ? perfilResult.data.nome 
+                : 'Cliente';
+              
+              const dataCriacao = avaliacao.criadoEm?.toDate ? avaliacao.criadoEm.toDate() : new Date(avaliacao.criadoEm || 0);
+              const dataFormatada = dataCriacao.toLocaleDateString('pt-BR', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric'
+              });
+
+              avaliacoesRecentesFormatadas.push({
+                id: avaliacao.id,
+                cliente: nomeCliente,
+                nota: avaliacao.nota || 0,
+                comentario: avaliacao.comentario || '',
+                data: dataFormatada
+              });
+            } catch (error) {
+              console.warn('Erro ao buscar perfil do cliente:', error);
+            }
+          }
+
+          // Se não houver avaliações com comentários, usa as últimas 3 avaliações
+          if (avaliacoesRecentesFormatadas.length === 0) {
+            const ultimasAvaliacoes = todasAvaliacoes
+              .sort((a: any, b: any) => {
+                const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+                const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+                return dataB.getTime() - dataA.getTime();
+              })
+              .slice(0, 3);
+
+            for (const avaliacao of ultimasAvaliacoes) {
+              if (!ativo) break; // Para se o componente foi desmontado
+              
+              try {
+                const perfilResult = await buscarPerfilUsuario(avaliacao.usuarioId);
+                const nomeCliente = perfilResult.success && perfilResult.data?.nome 
+                  ? perfilResult.data.nome 
+                  : 'Cliente';
+                
+                const dataCriacao = avaliacao.criadoEm?.toDate ? avaliacao.criadoEm.toDate() : new Date(avaliacao.criadoEm || 0);
+                const dataFormatada = dataCriacao.toLocaleDateString('pt-BR', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric'
+                });
+
+                avaliacoesRecentesFormatadas.push({
+                  id: avaliacao.id,
+                  cliente: nomeCliente,
+                  nota: avaliacao.nota || 0,
+                  comentario: avaliacao.comentario || 'Avaliação sem comentário',
+                  data: dataFormatada
+                });
+              } catch (error) {
+                console.warn('Erro ao buscar perfil do cliente:', error);
+              }
+            }
+          }
+        }
+
+        // Calcula taxa de resposta (solicitações aceitas / total)
+        const solicitacoesAceitas = todasSolicitacoes.filter((s: any) => s.status === 'aceita' || s.status === 'concluida').length;
+        const taxaResposta = todasSolicitacoes.length > 0 
+          ? Math.round((solicitacoesAceitas / todasSolicitacoes.length) * 100)
+          : 0;
+
+        if (ativo) {
+          setDadosDashboard({
+            totalServicos: todasSolicitacoes.length,
+            servicosMes: servicosMes,
+            avaliacaoMedia: avaliacaoMedia,
+            totalAvaliacoes: todasAvaliacoes.length,
+            taxaResposta: taxaResposta,
+            tempoMedioResposta: '1h 20min', // Pode ser calculado no futuro
+            metaServicos: {
+              atual: servicosMes,
+              objetivo: 20
+            },
+            avaliacoesRecentes: avaliacoesRecentesFormatadas,
+            distribuicaoAvaliacoes: distribuicao
+          });
+          setCarregando(false);
+          carregandoRef.current = false;
         }
       } catch (error) {
-        console.warn('Não foi possível carregar o perfil do profissional:', error);
-        if (!ativo) {
-          return;
-        }
-        // Fallback para displayName em caso de erro
-        if (user?.displayName) {
-          const primeiroNome = user.displayName.split(' ')[0];
-          setNomeProfissional(primeiroNome);
+        console.error('Erro ao carregar dashboard:', error);
+        if (ativo) {
+          // Em caso de erro, define dados vazios
+          setDadosDashboard({
+            totalServicos: 0,
+            servicosMes: 0,
+            avaliacaoMedia: 0,
+            totalAvaliacoes: 0,
+            taxaResposta: 0,
+            tempoMedioResposta: '0min',
+            metaServicos: {
+              atual: 0,
+              objetivo: 20
+            },
+            avaliacoesRecentes: [],
+            distribuicaoAvaliacoes: [
+              { nota: 5, quantidade: 0 },
+              { nota: 4, quantidade: 0 },
+              { nota: 3, quantidade: 0 },
+              { nota: 2, quantidade: 0 },
+              { nota: 1, quantidade: 0 },
+            ]
+          });
+          setCarregando(false);
+          carregandoRef.current = false;
         }
       }
     };
 
-    carregarPerfil();
+    carregarDashboard();
 
     // Cleanup para evitar atualização de estado após desmontagem
     return () => {
       ativo = false;
     };
-  }, [user, buscarPerfilUsuario]);
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // Calcula o total de avaliações distribuídas (soma de todas as quantidades)
@@ -224,7 +436,14 @@ export default function ResultsScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.resumeCards}>
+          {carregando ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#D97904" />
+              <Text style={styles.loadingText}>Carregando dados...</Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.resumeCards}>
             <View style={styles.resumeCard}>
               <View style={styles.resumeCardHeader}>
                 <View style={[styles.iconBadge, styles.iconBadgeSecondary]}>
@@ -309,6 +528,8 @@ export default function ResultsScreen() {
               ))}
             </View>
           </View>
+            </>
+          )}
         </ScrollView>
       </Animated.View>
     </View>
@@ -596,6 +817,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#555',
     lineHeight: 20,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 80,
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#666',
   },
 });
 
