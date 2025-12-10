@@ -27,8 +27,9 @@ const { height: screenHeight } = Dimensions.get('window');
 export default function HomeScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
-  const { profissionais, buscarProfissionais, loading: profissionaisLoading } = useProfissionais();
+  const { profissionais, buscarProfissionais, loading: profissionaisLoading, verificarSeEhProfissional } = useProfissionais();
   const { buscarPerfilUsuario } = useUsuarios();
+  const { buscarSolicitacoesProfissional, atualizarStatusSolicitacao } = useSolicitacoes();
   
   // Estado para o termo de busca digitado pelo usuário
   const [termoPesquisa, setTermoPesquisa] = useState('');
@@ -45,44 +46,11 @@ export default function HomeScreen() {
   const [shareDataConsent, setShareDataConsent] = useState(false);
   const [solicitacaoSelecionada, setSolicitacaoSelecionada] = useState<any>(null);
   
-  const { atualizarStatusSolicitacao } = useSolicitacoes();
-  
-  // Dados mockados de solicitações pendentes
-  const [solicitacoesPendentes, setSolicitacoesPendentes] = useState([
-    {
-      id: '1',
-      usuarioId: 'user-1',
-      profissionalId: 'prof-1',
-      nomeUsuario: 'Maria Silva',
-      telefoneUsuario: '(11) 98765-4321',
-      emailUsuario: 'maria@email.com',
-      mensagem: 'Olá! Gostaria de solicitar um orçamento para pintura da minha casa. Pode entrar em contato?',
-      status: 'pendente' as const,
-      criadoEm: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 horas atrás
-    },
-    {
-      id: '2',
-      usuarioId: 'user-2',
-      profissionalId: 'prof-1',
-      nomeUsuario: 'João Santos',
-      telefoneUsuario: '(11) 97654-3210',
-      emailUsuario: 'joao@email.com',
-      mensagem: 'Preciso de um pintor urgente para um serviço. Qual o melhor horário para conversarmos?',
-      status: 'pendente' as const,
-      criadoEm: new Date(Date.now() - 5 * 60 * 60 * 1000), // 5 horas atrás
-    },
-    {
-      id: '3',
-      usuarioId: 'user-3',
-      profissionalId: 'prof-1',
-      nomeUsuario: 'Ana Costa',
-      telefoneUsuario: '(11) 96543-2109',
-      emailUsuario: 'ana@email.com',
-      mensagem: 'Boa tarde! Tenho interesse em contratar seus serviços de pintura. Poderia me passar mais informações?',
-      status: 'pendente' as const,
-      criadoEm: new Date(Date.now() - 24 * 60 * 60 * 1000), // 1 dia atrás
-    },
-  ]);
+  // Estado para solicitações pendentes do Firebase
+  const [solicitacoesPendentes, setSolicitacoesPendentes] = useState<any[]>([]);
+  const [carregandoSolicitacoes, setCarregandoSolicitacoes] = useState(false);
+  const [ehProfissional, setEhProfissional] = useState(false);
+  const [profissionalId, setProfissionalId] = useState<string | null>(null);
   
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -95,9 +63,20 @@ export default function HomeScreen() {
   const notificationScaleAnim = useRef(new Animated.Value(1)).current;
   const notificationModalAnim = useRef(new Animated.Value(0)).current;
 
+  // Refs para evitar carregamentos repetidos
+  const profissionaisCarregadosRef = useRef(false);
+  const perfilCarregadoRef = useRef(false);
+  const profissionalVerificadoRef = useRef(false);
+  const ultimoProfissionalIdRef = useRef<string | null>(null);
+
   // Função que carrega a lista de profissionais do Firebase
   const carregarProfissionais = useCallback(async () => {
-    // Busca até 10 profissionais
+    // Evita carregar múltiplas vezes
+    if (profissionaisCarregadosRef.current) {
+      return;
+    }
+
+    profissionaisCarregadosRef.current = true;
     await buscarProfissionais(undefined, 10);
   }, [buscarProfissionais]);
 
@@ -105,8 +84,16 @@ export default function HomeScreen() {
   const carregarDadosUsuario = useCallback(async () => {
     if (!user) {
       setUsuarioData(null);
+      perfilCarregadoRef.current = false;
       return;
     }
+
+    // Evita carregar múltiplas vezes para o mesmo usuário
+    if (perfilCarregadoRef.current) {
+      return;
+    }
+
+    perfilCarregadoRef.current = true;
 
     try {
       // Busca o perfil completo no Firestore
@@ -127,13 +114,113 @@ export default function HomeScreen() {
         email: user.email || ''
       });
     }
-  }, [user, buscarPerfilUsuario]);
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Carrega profissionais e dados do usuário quando o componente montar
+  // Verifica se o usuário é profissional e busca o ID do profissional
   useEffect(() => {
+    if (!user?.uid) {
+      setEhProfissional(false);
+      setProfissionalId(null);
+      setSolicitacoesPendentes([]);
+      profissionalVerificadoRef.current = '';
+      ultimoProfissionalIdRef.current = null;
+      return;
+    }
+
+    // Evita múltiplas execuções para o mesmo usuário
+    if (profissionalVerificadoRef.current === user.uid) {
+      return;
+    }
+
+    profissionalVerificadoRef.current = user.uid;
+    
+    const verificarProfissional = async () => {
+      try {
+        const resultado = await verificarSeEhProfissional(user.uid);
+        if (resultado.success && resultado.isProfessional && resultado.profissional) {
+          setEhProfissional(true);
+          setProfissionalId(resultado.profissional.id);
+        } else {
+          setEhProfissional(false);
+          setProfissionalId(null);
+          setSolicitacoesPendentes([]);
+        }
+      } catch (error) {
+        console.error('Erro ao verificar se é profissional:', error);
+        setEhProfissional(false);
+        setProfissionalId(null);
+      }
+    };
+
+    verificarProfissional();
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Carrega solicitações pendentes quando o profissionalId for encontrado
+  useEffect(() => {
+    if (!profissionalId) {
+      setSolicitacoesPendentes([]);
+      ultimoProfissionalIdRef.current = null;
+      return;
+    }
+
+    // Evita carregar múltiplas vezes para o mesmo profissionalId
+    if (ultimoProfissionalIdRef.current === profissionalId) {
+      return;
+    }
+
+    ultimoProfissionalIdRef.current = profissionalId;
+
+    const carregarSolicitacoes = async () => {
+      setCarregandoSolicitacoes(true);
+      try {
+        const resultado = await buscarSolicitacoesProfissional(profissionalId);
+        if (resultado.success && resultado.data) {
+          // Formata as solicitações para o formato esperado
+          const solicitacoesFormatadas = resultado.data.map((solicitacao: any) => ({
+            id: solicitacao.id,
+            usuarioId: solicitacao.usuarioId,
+            profissionalId: solicitacao.profissionalId,
+            nomeUsuario: solicitacao.nomeUsuario || 'Usuário',
+            telefoneUsuario: solicitacao.telefoneUsuario || '',
+            emailUsuario: solicitacao.emailUsuario || '',
+            mensagem: solicitacao.mensagem || '',
+            status: solicitacao.status || 'pendente',
+            criadoEm: solicitacao.criadoEm?.toDate ? solicitacao.criadoEm.toDate() : new Date(solicitacao.criadoEm || Date.now())
+          }));
+          setSolicitacoesPendentes(solicitacoesFormatadas);
+        } else {
+          setSolicitacoesPendentes([]);
+        }
+      } catch (error) {
+        console.error('Erro ao carregar solicitações:', error);
+        setSolicitacoesPendentes([]);
+      } finally {
+        setCarregandoSolicitacoes(false);
+      }
+    };
+
+    carregarSolicitacoes();
+  }, [profissionalId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Carrega profissionais e dados do usuário quando o componente montar ou usuário mudar
+  useEffect(() => {
+    // Reseta flags quando o usuário muda
+    if (user?.uid) {
+      const currentUserId = user.uid;
+      if (perfilCarregadoRef.current && !usuarioData) {
+        perfilCarregadoRef.current = false;
+      }
+    } else {
+      perfilCarregadoRef.current = false;
+      profissionaisCarregadosRef.current = false;
+      profissionalVerificadoRef.current = '';
+      ultimoProfissionalIdRef.current = null;
+    }
+
     carregarProfissionais();
     carregarDadosUsuario();
-  }, [carregarProfissionais, carregarDadosUsuario]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid]); // Remove dependências que mudam constantemente
 
   // Função que realiza o logout do usuário
   const handleLogout = async () => {
@@ -145,8 +232,22 @@ export default function HomeScreen() {
     }
   };
 
-  // Navega para a tela de cadastro de profissional
-  const handleSejaProfissional = () => {
+  // Verifica se o usuário já é profissional antes de navegar
+  const handleSejaProfissional = async () => {
+    if (!user?.uid) {
+      Alert.alert('Atenção', 'Você precisa estar logado para se cadastrar como profissional.');
+      return;
+    }
+
+    // Verifica se já é profissional
+    const resultado = await verificarSeEhProfissional(user.uid);
+    
+    if (resultado.success && resultado.isProfessional) {
+      Alert.alert('Atenção', 'Você já é um profissional.');
+      return;
+    }
+
+    // Se não for profissional, navega para a tela de cadastro
     router.push('/ProfessionalRegistrationScreen');
   };
 
@@ -454,18 +555,19 @@ export default function HomeScreen() {
   // Função interna que aprova a solicitação no Firebase
   const handleAprovarSolicitacaoInterno = async (solicitacaoId: string) => {
     try {
-      // Remove a solicitação da lista local
-      setSolicitacoesPendentes(prev => prev.filter(s => s.id !== solicitacaoId));
-
       // Atualiza o status no Firebase
       const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'aceita');
       if (!resultado.success) {
-        console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
+        Alert.alert('Erro', resultado.error || 'Erro ao atualizar solicitação no Firebase');
+        return;
       }
 
+      // Remove a solicitação da lista local após sucesso
+      setSolicitacoesPendentes(prev => prev.filter(s => s.id !== solicitacaoId));
+
       Alert.alert('Sucesso', 'Solicitação aprovada com sucesso!');
-    } catch {
-      Alert.alert('Erro', 'Erro ao aprovar solicitação');
+    } catch (error: any) {
+      Alert.alert('Erro', 'Erro ao aprovar solicitação: ' + error.message);
     }
   };
 
@@ -487,20 +589,21 @@ export default function HomeScreen() {
   // Função que recusa uma solicitação de contato
   const handleRecusarSolicitacao = async (solicitacaoId: string) => {
     try {
-      // Remove da lista local
+      // Atualiza o status no Firebase
+      const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'recusada');
+      if (!resultado.success) {
+        Alert.alert('Erro', resultado.error || 'Erro ao atualizar solicitação no Firebase');
+        return;
+      }
+
+      // Remove da lista local após sucesso
       setSolicitacoesPendentes(prev => 
         prev.filter(s => s.id !== solicitacaoId)
       );
 
-      // Atualiza o status no Firebase
-      const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'recusada');
-      if (!resultado.success) {
-        console.warn('Erro ao atualizar solicitação no Firebase:', resultado.error);
-      }
-
       Alert.alert('Solicitação Recusada', 'A solicitação foi recusada.');
-    } catch {
-      Alert.alert('Erro', 'Erro ao recusar solicitação');
+    } catch (error: any) {
+      Alert.alert('Erro', 'Erro ao recusar solicitação: ' + error.message);
     }
   };
 
@@ -701,6 +804,12 @@ export default function HomeScreen() {
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#D97904" />
             <Text style={styles.loadingText}>Carregando profissionais...</Text>
+          </View>
+        ) : profissionaisPopulares.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Ionicons name="person-outline" size={48} color="#D97904" style={{ opacity: 0.5 }} />
+            <Text style={styles.emptyText}>Nenhum profissional encontrado</Text>
+            <Text style={styles.emptySubtext}>Use o "Seed de dados" no menu para adicionar profissionais de exemplo</Text>
           </View>
         ) : (
           <FlatList
@@ -1394,6 +1503,27 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#666',
     textAlign: 'center',
+  },
+  emptyContainer: {
+    padding: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 200,
+  },
+  emptyText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  emptySubtext: {
+    marginTop: 8,
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+    paddingHorizontal: 20,
+    lineHeight: 20,
   },
   preco: {
     fontSize: 12,

@@ -31,16 +31,22 @@ export default function ProfileScreen() {
   // Estados dos campos do perfil
   const [nome, setNome] = useState('');
   const [celular, setCelular] = useState('');
-  const [dataNascimento, setDataNascimento] = useState('');
-  const [endereco, setEndereco] = useState('');
+  const [cidade, setCidade] = useState('');
+  const [estado, setEstado] = useState('');
   const [imagem, setImagem] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [carregandoPerfil, setCarregandoPerfil] = useState(true);
+  
+  // Ref para evitar múltiplas execuções simultâneas
+  const carregandoRef = useRef(false);
+  const perfilCarregadoRef = useRef(false);
+  const ultimoUserIdCarregadoRef = useRef<string | null>(null);
 
   // Refs para controlar o foco entre campos
   const nomeRef = useRef<TextInput>(null);
   const celularRef = useRef<TextInput>(null);
-  const enderecoRef = useRef<TextInput>(null);
+  const cidadeRef = useRef<TextInput>(null);
+  const estadoRef = useRef<TextInput>(null);
 
   // Referências para animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -51,41 +57,124 @@ export default function ProfileScreen() {
 
   // Função que carrega os dados do perfil do usuário do Firestore
   const carregarPerfilUsuario = React.useCallback(async () => {
-    // Aguarda o carregamento da autenticação
+    const currentUserId = user?.uid;
+    
+    // Se não houver usuário, não faz nada
+    if (!currentUserId) {
+      if (!authLoading) {
+        router.replace('/LoginScreen');
+        setCarregandoPerfil(false);
+      }
+      return;
+    }
+
+    // Se já carregou para este usuário, não carrega novamente
+    if (ultimoUserIdCarregadoRef.current === currentUserId && perfilCarregadoRef.current) {
+      console.log('✅ Perfil já carregado para este usuário');
+      setCarregandoPerfil(false);
+      return;
+    }
+
+    // Evita múltiplas execuções simultâneas
+    if (carregandoRef.current) {
+      console.log('⚠️ Carregamento já em andamento');
+      return;
+    }
+
+    // Evita executar se ainda estiver carregando a autenticação
     if (authLoading) {
+      console.log('⏳ Aguardando autenticação...');
       return;
     }
 
-    // Redireciona para login se não houver usuário
-    if (!user) {
-      router.replace('/LoginScreen');
-      return;
-    }
-
+    // Marca como carregando
+    carregandoRef.current = true;
     setCarregandoPerfil(true);
-    const resultado = await buscarPerfilUsuario(user.uid);
+
+    try {
+      console.log('🔍 Iniciando busca do perfil para:', currentUserId);
+      
+      // Adiciona timeout na busca do perfil (10 segundos)
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Timeout ao buscar perfil')), 10000)
+      );
+      
+      const resultado = await Promise.race([
+        buscarPerfilUsuario(currentUserId),
+        timeoutPromise
+      ]) as any;
+      
+      if (resultado.success && resultado.data) {
+        // Preenche os campos com dados do Firestore
+        const perfil = resultado.data as any;
+        
+        // Garante que os valores sejam sempre strings, nunca null ou undefined
+        const nomePerfil = String(perfil.nome || user?.displayName || user?.email?.split('@')[0] || '');
+        const telefonePerfil = String(perfil.telefone || perfil.celular || '');
+        const cidadePerfil = String(perfil.cidade || '');
+        const estadoPerfil = String(perfil.estado || '');
+        const imagemPerfil = perfil.fotoPerfil || perfil.imagem || null;
+        
+        // Preenche os campos do estado
+        setNome(nomePerfil);
+        setCelular(telefonePerfil);
+        setCidade(cidadePerfil);
+        setEstado(estadoPerfil);
+        setImagem(imagemPerfil);
+        
+        // Debug: verifica se os valores foram definidos
+        console.log('📋 Perfil carregado:', {
+          nome: nomePerfil,
+          telefone: telefonePerfil,
+          cidade: cidadePerfil,
+          estado: estadoPerfil,
+          dadosOriginais: perfil
+        });
+        
+        perfilCarregadoRef.current = true;
+        ultimoUserIdCarregadoRef.current = currentUserId;
+      } else {
+        // Fallback: usa dados do Firebase Auth se não encontrar perfil
+        console.log('ℹ️ Perfil não encontrado no Firestore, usando dados do Auth');
+        if (user) {
+          setNome(user.displayName || user.email?.split('@')[0] || 'Usuário');
+          setCelular('');
+          setCidade('');
+          setEstado('');
+          perfilCarregadoRef.current = true; // Marca como carregado mesmo sem perfil no Firestore
+          ultimoUserIdCarregadoRef.current = currentUserId;
+        }
+      }
+    } catch (error: any) {
+      console.error('❌ Erro ao carregar perfil:', error.message);
+      // Fallback: usa dados do Firebase Auth em caso de erro
+      if (user) {
+        setNome(user.displayName || user.email?.split('@')[0] || 'Usuário');
+        setCelular('');
+        setCidade('');
+        setEstado('');
+        perfilCarregadoRef.current = true; // Marca como carregado mesmo com erro
+        ultimoUserIdCarregadoRef.current = currentUserId;
+      }
+    } finally {
+      // Sempre para o loading e marca como não carregando
+      carregandoRef.current = false;
+      setCarregandoPerfil(false);
+    }
+  }, [user, authLoading, router, buscarPerfilUsuario]);
+
+  // Carrega o perfil do usuário quando o componente monta ou quando o usuário/authLoading muda
+  useEffect(() => {
+    const currentUserId = user?.uid;
     
-    if (resultado.success && resultado.data) {
-      // Preenche os campos com dados do Firestore
-      const perfil = resultado.data as any;
-      setNome(perfil.nome || '');
-      setCelular(perfil.telefone || '');
-      setEndereco(perfil.endereco || '');
-      setImagem(perfil.fotoPerfil || null);
-    } else {
-      // Fallback: usa dados do Firebase Auth se não encontrar perfil
-      setNome(user.displayName || '');
-      setCelular('');
-      setEndereco('');
+    // Reseta as flags apenas se o usuário mudou
+    if (currentUserId && ultimoUserIdCarregadoRef.current !== currentUserId) {
+      perfilCarregadoRef.current = false;
+      carregandoRef.current = false;
     }
     
-    setCarregandoPerfil(false);
-  }, [user, authLoading, buscarPerfilUsuario, router]);
-
-  // Carrega o perfil do usuário quando o componente monta ou quando o usuário muda
-  useEffect(() => {
     carregarPerfilUsuario();
-  }, [carregarPerfilUsuario]);
+  }, [user?.uid, authLoading, carregarPerfilUsuario]);
 
   useEffect(() => {
     // Animação de entrada
@@ -185,7 +274,8 @@ export default function ProfileScreen() {
       const dadosAtualizacao = {
         nome: nome.trim(),
         telefone: celular.trim(),
-        endereco: endereco.trim(),
+        cidade: cidade.trim(),
+        estado: estado.trim().toUpperCase(),
         fotoPerfil: imagem,
         atualizadoEm: new Date()
       };
@@ -392,39 +482,41 @@ export default function ProfileScreen() {
             placeholder="Ex: +5518999999999"
             keyboardType="phone-pad"
             style={styles.input}
-            value={celular}
+            value={celular || ''}
             onChangeText={setCelular}
             placeholderTextColor="#999"
             returnKeyType="next"
-            onSubmitEditing={() => enderecoRef.current?.focus()}
+            onSubmitEditing={() => cidadeRef.current?.focus()}
           />
         </View>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Data de nascimento</Text>
+          <Text style={styles.label}>Cidade</Text>
           <TextInput
-            placeholder="Ex: DD MM AAAA"
-            keyboardType="numeric"
+            ref={cidadeRef}
+            placeholder="Digite sua cidade"
             style={styles.input}
-            value={dataNascimento}
-            onChangeText={setDataNascimento}
+            value={cidade || ''}
+            onChangeText={setCidade}
             placeholderTextColor="#999"
             returnKeyType="next"
-            onSubmitEditing={() => enderecoRef.current?.focus()}
+            onSubmitEditing={() => estadoRef.current?.focus()}
           />
         </View>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Endereço</Text>
+          <Text style={styles.label}>Estado (UF)</Text>
           <TextInput
-            ref={enderecoRef}
-            placeholder="Ex: Rua Pedro Cavalo, X"
+            ref={estadoRef}
+            placeholder="Digite seu estado (UF)"
             style={styles.input}
-            value={endereco}
-            onChangeText={setEndereco}
+            value={estado || ''}
+            onChangeText={setEstado}
             placeholderTextColor="#999"
             returnKeyType="done"
             onSubmitEditing={dismissKeyboard}
+            maxLength={2}
+            autoCapitalize="characters"
           />
         </View>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
@@ -37,13 +37,35 @@ export const useAuth = () => {
     }
 
     console.log('useAuth: Configurando listener de autenticação...');
+    
+    // Timeout de segurança para evitar loading infinito
+    const timeoutId = setTimeout(() => {
+      console.warn('⚠️ useAuth: Timeout - parando loading após 10 segundos');
+      setLoading(false);
+    }, 10000);
+    
+    let isUnsubscribed = false;
+    
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (isUnsubscribed) return;
+      
       console.log('useAuth: Estado de autenticação mudou:', user ? 'Usuário logado' : 'Usuário não logado');
       setUser(user);
       setLoading(false);
+      clearTimeout(timeoutId);
+    }, (error) => {
+      if (isUnsubscribed) return;
+      
+      console.error('❌ Erro no listener de autenticação:', error);
+      setLoading(false);
+      clearTimeout(timeoutId);
     });
 
-    return unsubscribe;
+    return () => {
+      isUnsubscribed = true;
+      clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, [auth, isInitialized]);
 
   const login = async (email: string, password: string) => {
@@ -106,25 +128,50 @@ export const useProfissionais = () => {
   const { db } = useFirebaseContext();
   const [profissionais, setProfissionais] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const buscandoRef = useRef(false);
 
-  const buscarProfissionais = async (categoria?: string, limite?: number) => {
+  const buscarProfissionais = useCallback(async (categoria?: string, limite?: number) => {
+    // Evita múltiplas execuções simultâneas
+    if (buscandoRef.current) {
+      return { success: true, data: [] };
+    }
+
     if (!db) {
+      setLoading(false);
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
+    buscandoRef.current = true;
     setLoading(true);
+    
     try {
-      let q = query(
-        collection(db, 'profissionais'),
-        orderBy('avaliacao', 'desc')
-      );
+      let q;
       
-      if (categoria) {
-        q = query(q, where('categoria', '==', categoria));
-      }
-      
-      if (limite) {
-        q = query(q, limit(limite));
+      // Tenta fazer a query com orderBy, mas se falhar (por falta de índice), tenta sem
+      try {
+        q = query(
+          collection(db, 'profissionais'),
+          orderBy('avaliacao', 'desc')
+        );
+        
+        if (categoria) {
+          q = query(q, where('categoria', '==', categoria));
+        }
+        
+        if (limite) {
+          q = query(q, limit(limite));
+        }
+      } catch (orderByError: any) {
+        // Se orderBy falhar (por falta de índice), tenta sem orderBy
+        q = query(collection(db, 'profissionais'));
+        
+        if (categoria) {
+          q = query(q, where('categoria', '==', categoria));
+        }
+        
+        if (limite) {
+          q = query(q, limit(limite));
+        }
       }
 
       const querySnapshot = await getDocs(q);
@@ -134,13 +181,18 @@ export const useProfissionais = () => {
       }));
       
       setProfissionais(dados);
+      
+      // Se não encontrou nenhum profissional, ainda é sucesso (lista vazia)
       return { success: true, data: dados };
     } catch (error: any) {
-      return { success: false, error: error.message || 'Erro ao buscar profissionais' };
+      // Em caso de erro, define lista vazia e retorna sucesso (para não travar a UI)
+      setProfissionais([]);
+      return { success: true, data: [], error: error.message || 'Erro ao buscar profissionais' };
     } finally {
+      buscandoRef.current = false;
       setLoading(false);
     }
-  };
+  }, [db]);
 
   const adicionarProfissional = async (dados: any) => {
     if (!db) {
@@ -191,13 +243,36 @@ export const useProfissionais = () => {
     }
   };
 
+  const verificarSeEhProfissional = useCallback(async (userId: string) => {
+    if (!db || !userId) {
+      return { success: false, isProfessional: false };
+    }
+
+    try {
+      const q = query(
+        collection(db, 'profissionais'),
+        where('userId', '==', userId),
+        limit(1)
+      );
+
+      const querySnapshot = await getDocs(q);
+      const isProfessional = !querySnapshot.empty;
+      const profissional = isProfessional ? { id: querySnapshot.docs[0].id, ...querySnapshot.docs[0].data() } : null;
+      
+      return { success: true, isProfessional, profissional };
+    } catch (error: any) {
+      return { success: false, isProfessional: false, error: error.message };
+    }
+  }, [db]);
+
   return {
     profissionais,
     loading,
     buscarProfissionais,
     buscarCidadesDisponiveis,
     adicionarProfissional,
-    atualizarProfissional
+    atualizarProfissional,
+    verificarSeEhProfissional
   };
 };
 
@@ -206,7 +281,7 @@ export const useUsuarios = () => {
   const { db } = useFirebaseContext();
   const [loading, setLoading] = useState(false);
 
-  const criarPerfilUsuario = async (userId: string, dadosUsuario: any) => {
+  const criarPerfilUsuario = useCallback(async (userId: string, dadosUsuario: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
@@ -223,50 +298,84 @@ export const useUsuarios = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
 
-  const buscarPerfilUsuario = async (userId: string) => {
+  const buscandoPerfilRef = useRef<string | null>(null);
+  
+  const buscarPerfilUsuario = useCallback(async (userId: string) => {
+    // Evita múltiplas execuções simultâneas para o mesmo usuário
+    if (buscandoPerfilRef.current === userId) {
+      return { success: false, error: 'Busca já em andamento' };
+    }
+
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
     
+    if (!userId) {
+      return { success: false, error: 'ID do usuário não fornecido' };
+    }
+    
+    buscandoPerfilRef.current = userId;
     setLoading(true);
+    
     try {
       const docRef = doc(db, 'usuarios', userId);
       const docSnap = await getDoc(docRef);
       
       if (docSnap.exists()) {
-        return { success: true, data: { id: docSnap.id, ...docSnap.data() } };
+        const data = docSnap.data();
+        return { success: true, data: { id: docSnap.id, ...data } };
       }
       
       return { success: false, error: 'Perfil não encontrado' };
     } catch (error: any) {
+      // Verifica se é erro de permissão
+      if (error.code === 'permission-denied' || error.message?.includes('permission')) {
+        return { success: false, error: 'Permissão negada. Verifique as regras do Firestore.' };
+      }
+      
       return { success: false, error: error.message || 'Erro ao buscar perfil' };
     } finally {
+      buscandoPerfilRef.current = null;
       setLoading(false);
     }
-  };
+  }, [db]);
 
-  const atualizarPerfilUsuario = async (userId: string, dados: any) => {
+  const atualizarPerfilUsuario = useCallback(async (userId: string, dados: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
     
     setLoading(true);
     try {
-      await updateDoc(doc(db, 'usuarios', userId), {
-        ...dados,
-        atualizadoEm: new Date()
-      });
+      // Verifica se o documento existe
+      const docRef = doc(db, 'usuarios', userId);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        // Se existe, atualiza
+        await updateDoc(docRef, {
+          ...dados,
+          atualizadoEm: new Date()
+        });
+      } else {
+        // Se não existe, cria o documento
+        await setDoc(docRef, {
+          ...dados,
+          criadoEm: new Date(),
+          atualizadoEm: new Date()
+        });
+      }
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message || 'Erro ao atualizar perfil' };
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
 
-  const excluirPerfilUsuario = async (userId: string) => {
+  const excluirPerfilUsuario = useCallback(async (userId: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
@@ -280,7 +389,7 @@ export const useUsuarios = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
 
   return {
     loading,
@@ -342,6 +451,56 @@ export const useSolicitacoes = () => {
     }
   };
 
+  const buscarSolicitacoesProfissional = async (profissionalId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      const q = query(
+        collection(db, 'solicitacoes'), 
+        where('profissionalId', '==', profissionalId),
+        where('status', '==', 'pendente'),
+        orderBy('criadoEm', 'desc')
+      );
+      const querySnapshot = await getDocs(q);
+      const dados = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      
+      return { success: true, data: dados };
+    } catch (error: any) {
+      // Se falhar por falta de índice composto, tenta sem orderBy
+      try {
+        const q = query(
+          collection(db, 'solicitacoes'), 
+          where('profissionalId', '==', profissionalId),
+          where('status', '==', 'pendente')
+        );
+        const querySnapshot = await getDocs(q);
+        const dados = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        
+        // Ordena manualmente por data
+        dados.sort((a: any, b: any) => {
+          const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+          const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+          return dataB.getTime() - dataA.getTime();
+        });
+        
+        return { success: true, data: dados };
+      } catch (retryError: any) {
+        return { success: false, error: retryError.message || 'Erro ao buscar solicitações' };
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const atualizarStatusSolicitacao = async (solicitacaoId: string, status: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -349,7 +508,10 @@ export const useSolicitacoes = () => {
 
     setLoading(true);
     try {
-      await updateDoc(doc(db, 'solicitacoes', solicitacaoId), { status });
+      await updateDoc(doc(db, 'solicitacoes', solicitacaoId), { 
+        status,
+        atualizadoEm: new Date()
+      });
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message || 'Erro ao atualizar status' };
@@ -362,6 +524,105 @@ export const useSolicitacoes = () => {
     loading,
     criarSolicitacao,
     buscarSolicitacoesUsuario,
+    buscarSolicitacoesProfissional,
     atualizarStatusSolicitacao
+  };
+};
+
+// Hook para Firestore - Avaliações
+export const useAvaliacoes = () => {
+  const { db } = useFirebaseContext();
+  const [loading, setLoading] = useState(false);
+
+  const criarAvaliacao = async (profissionalId: string, usuarioId: string, nota: number, comentario?: string, categorias?: any) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Salva a avaliação principal
+      const avaliacaoData: any = {
+        profissionalId,
+        usuarioId,
+        nota,
+        criadoEm: new Date()
+      };
+
+      if (comentario) {
+        avaliacaoData.comentario = comentario;
+      }
+
+      // Se houver categorias (qualidade, preço, etc), salva também
+      if (categorias) {
+        avaliacaoData.categorias = categorias;
+        // Calcula a média das categorias como nota geral
+        const valores = Object.values(categorias).filter((v): v is number => typeof v === 'number');
+        avaliacaoData.nota = valores.reduce((acc, val) => acc + val, 0) / valores.length;
+      }
+
+      const docRef = await addDoc(collection(db, 'avaliacoes'), avaliacaoData);
+
+      // Atualiza a média de avaliações do profissional
+      try {
+        // Busca todas as avaliações do profissional
+        const avaliacoesQuery = query(
+          collection(db, 'avaliacoes'),
+          where('profissionalId', '==', profissionalId)
+        );
+        const avaliacoesSnapshot = await getDocs(avaliacoesQuery);
+        const todasAvaliacoes = avaliacoesSnapshot.docs.map(doc => doc.data().nota || 0);
+        const mediaAvaliacao = todasAvaliacoes.reduce((acc, nota) => acc + nota, 0) / todasAvaliacoes.length;
+
+        // Atualiza o profissional
+        const profissionalRef = doc(db, 'profissionais', profissionalId);
+        await updateDoc(profissionalRef, {
+          avaliacao: mediaAvaliacao,
+          numeroAvaliacoes: todasAvaliacoes.length,
+          atualizadoEm: new Date()
+        });
+      } catch (error) {
+        console.error('Erro ao atualizar média do profissional:', error);
+        // Não falha a criação da avaliação se atualizar a média falhar
+      }
+
+      return { success: true, id: docRef.id };
+    } catch (error: any) {
+      return { success: false, error: error.message || 'Erro ao criar avaliação' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const buscarAvaliacoesProfissional = async (profissionalId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      const q = query(
+        collection(db, 'avaliacoes'),
+        where('profissionalId', '==', profissionalId),
+        orderBy('criadoEm', 'desc')
+      );
+      const querySnapshot = await getDocs(q);
+      const dados = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      
+      return { success: true, data: dados };
+    } catch (error: any) {
+      return { success: false, error: error.message || 'Erro ao buscar avaliações' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return {
+    loading,
+    criarAvaliacao,
+    buscarAvaliacoesProfissional
   };
 };

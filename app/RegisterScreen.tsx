@@ -30,6 +30,7 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [cpf, setCpf] = useState('');
   const [cnpj, setCnpj] = useState('');
+  const [telefone, setTelefone] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
@@ -214,12 +215,38 @@ export default function RegisterScreen() {
     setCnpj(cnpjFormatado);
   };
 
+  // Função que formata o telefone automaticamente
+  const formatarTelefone = (text: string) => {
+    // Remove tudo que não é dígito
+    const apenasNumeros = text.replace(/\D/g, '');
+    
+    // Limita a 11 dígitos (10 para fixo + DDD, 11 para celular + DDD)
+    const telefoneLimitado = apenasNumeros.slice(0, 11);
+    
+    // Aplica a máscara (XX) XXXXX-XXXX ou (XX) XXXX-XXXX
+    if (telefoneLimitado.length <= 2) {
+      return telefoneLimitado.length > 0 ? `(${telefoneLimitado}` : telefoneLimitado;
+    } else if (telefoneLimitado.length <= 6) {
+      return `(${telefoneLimitado.slice(0, 2)}) ${telefoneLimitado.slice(2)}`;
+    } else if (telefoneLimitado.length <= 10) {
+      return `(${telefoneLimitado.slice(0, 2)}) ${telefoneLimitado.slice(2, 6)}-${telefoneLimitado.slice(6)}`;
+    } else {
+      return `(${telefoneLimitado.slice(0, 2)}) ${telefoneLimitado.slice(2, 7)}-${telefoneLimitado.slice(7, 11)}`;
+    }
+  };
+
+  const handleTelefoneChange = (text: string) => {
+    const telefoneFormatado = formatarTelefone(text);
+    setTelefone(telefoneFormatado);
+  };
+
   const handleSelecionarTipo = (tipo: 'fisico' | 'juridico') => {
     setTipoPessoa(tipo);
     setMostrarModalTipo(false);
     // Limpa os campos quando muda o tipo
     setCpf('');
     setCnpj('');
+    setTelefone('');
     setCidade('');
     setEstado('');
   };
@@ -229,6 +256,19 @@ export default function RegisterScreen() {
     // Validação de campos obrigatórios
     if (!nome || !email || !senha || !confirmarSenha) {
       Alert.alert('Erro', 'Preencha todos os campos.');
+      return;
+    }
+
+    // Validação de telefone obrigatório
+    if (!telefone.trim()) {
+      Alert.alert('Erro', 'Preencha o telefone.');
+      return;
+    }
+
+    // Validação de formato de telefone (mínimo 10 dígitos)
+    const telefoneLimpo = telefone.replace(/\D/g, '');
+    if (telefoneLimpo.length < 10) {
+      Alert.alert('Erro', 'Por favor, informe um telefone válido (mínimo 10 dígitos).');
       return;
     }
 
@@ -288,7 +328,7 @@ export default function RegisterScreen() {
             ? { cpf: cpf.replace(/\D/g, '') } // Remove formatação
             : { cnpj: cnpj.replace(/\D/g, '') }
           ),
-          telefone: '',
+          telefone: telefone.trim(),
           endereco: '',
           cidade: cidade.trim(),
           estado: estado.trim().toUpperCase(),
@@ -434,6 +474,17 @@ export default function RegisterScreen() {
           editable={!isLoading}
         />
       )}
+
+      <TextInput
+        style={styles.input}
+        placeholder="Digite seu telefone"
+        placeholderTextColor="#999"
+        value={telefone}
+        onChangeText={handleTelefoneChange}
+        keyboardType="phone-pad"
+        maxLength={15}
+        editable={!isLoading}
+      />
 
       <TextInput
         style={styles.input}

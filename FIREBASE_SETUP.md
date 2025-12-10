@@ -127,38 +127,84 @@ servicy-app/
 
 ### 7. Regras de Segurança do Firestore
 
-Configure as regras de segurança no Firestore:
+⚠️ **IMPORTANTE**: Configure as regras de segurança no Firebase Console para permitir a criação de perfis!
+
+**Passo a passo:**
+
+1. Acesse [Firebase Console](https://console.firebase.google.com/)
+2. Selecione seu projeto (`servicy-app`)
+3. Vá para **Firestore Database** → Aba **Regras**
+4. Copie o conteúdo do arquivo `firestore.rules` do projeto
+5. Cole no editor de regras do Firebase Console
+6. Clique em **Publicar**
+
+**Arquivo de regras**: O arquivo `firestore.rules` na raiz do projeto contém as regras corretas.
+
+**O que foi corrigido:**
+
+- A regra antiga tentava acessar `resource.data.userId` ao criar um documento novo (que não existe ainda)
+- A nova regra permite criar o perfil se o `usuarioId` (ID do documento) corresponde ao `request.auth.uid` (ID do usuário autenticado)
 
 ```javascript
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Helper function para verificar se o usuário está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Helper function para verificar se é o próprio usuário
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
     // Usuários podem ler/escrever apenas seus próprios dados
     match /usuarios/{usuarioId} {
-      allow read, write: if request.auth != null && request.auth.uid == resource.data.userId;
+      // Permite criar se o ID do documento corresponde ao UID do usuário autenticado
+      allow create: if isAuthenticated() && request.auth.uid == usuarioId;
+
+      // Permite ler se é o próprio usuário
+      allow read: if isOwner(usuarioId);
+
+      // Permite atualizar se é o próprio usuário
+      allow update: if isOwner(usuarioId);
+
+      // Permite deletar se é o próprio usuário
+      allow delete: if isOwner(usuarioId);
     }
 
     // Profissionais são públicos para leitura
     match /profissionais/{profissionalId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Solicitações podem ser criadas por usuários autenticados
     match /solicitacoes/{solicitacaoId} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.usuarioId ||
+        request.auth.uid == resource.data.profissionalId
+      );
+      allow create: if isAuthenticated() && request.resource.data.usuarioId == request.auth.uid;
+      allow update: if isAuthenticated() && (
+        request.auth.uid == resource.data.usuarioId ||
+        request.auth.uid == resource.data.profissionalId
+      );
     }
 
     // Avaliações são públicas para leitura
     match /avaliacoes/{avaliacaoId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create: if isAuthenticated() && request.resource.data.usuarioId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && request.auth.uid == resource.data.usuarioId;
     }
 
     // Categorias são públicas para leitura
     match /categorias/{categoriaId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAuthenticated();
     }
   }
 }

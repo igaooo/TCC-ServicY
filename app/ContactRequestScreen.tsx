@@ -17,7 +17,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useAuth, useSolicitacoes } from '../hooks/useFirebase';
+import { useAuth, useSolicitacoes, useUsuarios } from '../hooks/useFirebase';
 
 // Componente da tela de solicitação de contato
 // Permite que o usuário envie uma mensagem solicitando contato com um profissional
@@ -26,6 +26,7 @@ export default function RequestContactScreen() {
   const params = useLocalSearchParams();
   const { user } = useAuth();
   const { criarSolicitacao } = useSolicitacoes();
+  const { buscarPerfilUsuario } = useUsuarios();
   
   // Estado da mensagem que será enviada ao profissional
   const [mensagem, setMensagem] = useState('');
@@ -117,12 +118,23 @@ export default function RequestContactScreen() {
     setEnviando(true);
     
     try {
+      // Busca o telefone do perfil do usuário
+      let telefoneUsuario = '';
+      try {
+        const perfilResult = await buscarPerfilUsuario(user.uid);
+        if (perfilResult.success && perfilResult.data) {
+          telefoneUsuario = perfilResult.data.telefone || '';
+        }
+      } catch (error) {
+        console.log('Não foi possível buscar telefone do perfil');
+      }
+
       // Prepara os dados da solicitação
       const dadosSolicitacao = {
         usuarioId: user.uid,
         profissionalId: profissional.id,
         nomeUsuario: user.displayName || 'Usuário',
-        telefoneUsuario: '', // Seria preenchido com dados do perfil
+        telefoneUsuario: telefoneUsuario,
         emailUsuario: user.email || '',
         mensagem: mensagem.trim()
       };

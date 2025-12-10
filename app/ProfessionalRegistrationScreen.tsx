@@ -16,7 +16,7 @@ import {
     TouchableWithoutFeedback,
     View,
 } from 'react-native';
-import { useAuth, useProfissionais } from '../hooks/useFirebase';
+import { useAuth, useProfissionais, useUsuarios } from '../hooks/useFirebase';
 
 // Componente da tela de cadastro de profissional
 // Permite que usuários se cadastrem como profissionais na plataforma
@@ -24,16 +24,15 @@ export default function ProfessionalRegistrationScreen() {
   const router = useRouter();
   const { user, isInitialized, loading: authLoading } = useAuth();
   const { adicionarProfissional } = useProfissionais();
+  const { buscarPerfilUsuario } = useUsuarios();
   
   // Estados dos campos do formulário
   const [profissao, setProfissao] = useState('');
-  const [telefone, setTelefone] = useState('');
   const [descricao, setDescricao] = useState('');
   const [salvando, setSalvando] = useState(false);
 
   // Refs para controlar o foco entre campos do formulário
   const profissaoRef = useRef<TextInput>(null);
-  const telefoneRef = useRef<TextInput>(null);
   const descricaoRef = useRef<TextInput>(null);
 
   // Referências para animações
@@ -59,18 +58,6 @@ export default function ProfessionalRegistrationScreen() {
     // Validação dos campos obrigatórios
     if (!profissao.trim()) {
       Alert.alert('Erro', 'Por favor, informe sua profissão');
-      return;
-    }
-
-    if (!telefone.trim()) {
-      Alert.alert('Erro', 'Por favor, informe o telefone para contato');
-      return;
-    }
-
-    // Validação de formato básico de telefone (mínimo 10 dígitos)
-    const telefoneLimpo = telefone.replace(/\D/g, '');
-    if (telefoneLimpo.length < 10) {
-      Alert.alert('Erro', 'Por favor, informe um telefone válido (mínimo 10 dígitos)');
       return;
     }
 
@@ -106,6 +93,18 @@ export default function ProfessionalRegistrationScreen() {
     ]).start();
 
     try {
+      // Busca o telefone do perfil do usuário
+      let telefoneUsuario = '';
+      try {
+        const perfilResult = await buscarPerfilUsuario(user.uid);
+        if (perfilResult.success && perfilResult.data) {
+          telefoneUsuario = perfilResult.data.telefone || '';
+        }
+      } catch (error) {
+        // Se não conseguir buscar, continua sem telefone
+        console.log('Não foi possível buscar telefone do perfil');
+      }
+
       // Prepara os dados do profissional para salvar no Firebase
       const dadosProfissional = {
         userId: user.uid,
@@ -116,7 +115,7 @@ export default function ProfessionalRegistrationScreen() {
         precoHora: 0, // Mantido para compatibilidade
         avaliacao: 0,
         imagem: '',
-        telefone: telefone.trim(),
+        telefone: telefoneUsuario,
         descricao: descricao.trim(),
         endereco: '',
         cidade: '',
@@ -218,21 +217,6 @@ export default function ProfessionalRegistrationScreen() {
                   placeholderTextColor="#999"
                   value={profissao}
                   onChangeText={setProfissao}
-                  returnKeyType="next"
-                  onSubmitEditing={() => telefoneRef.current?.focus()}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>Telefone para Contato *</Text>
-                <TextInput
-                  ref={telefoneRef}
-                  style={styles.input}
-                  placeholder="Ex: (11) 98765-4321"
-                  placeholderTextColor="#999"
-                  value={telefone}
-                  onChangeText={setTelefone}
-                  keyboardType="phone-pad"
                   returnKeyType="next"
                   onSubmitEditing={() => descricaoRef.current?.focus()}
                 />

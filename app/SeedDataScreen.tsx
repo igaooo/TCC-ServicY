@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 
 // Dados dos profissionais de exemplo
@@ -39,11 +39,11 @@ const profissionais = [
     categoria: "Eletricista",
     avaliacao: 4.9,
     numeroAvaliacoes: 203,
-    telefone: "(11) 97654-3210",
+    telefone: "(21) 97654-3210",
     email: "roberto.mendes@email.com",
     endereco: "Av. Industrial, 456",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Rio de Janeiro",
+    estado: "RJ",
     precoHora: 120,
     experienciaAnos: 15,
     descricao: "Eletricista industrial com vasta experiência em manutenção preventiva e corretiva.",
@@ -56,11 +56,11 @@ const profissionais = [
     categoria: "Eletricista",
     avaliacao: 4.7,
     numeroAvaliacoes: 89,
-    telefone: "(11) 96543-2109",
+    telefone: "(31) 96543-2109",
     email: "joao.santos@email.com",
     endereco: "Rua Tecnológica, 789",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Belo Horizonte",
+    estado: "MG",
     precoHora: 95,
     experienciaAnos: 6,
     descricao: "Especialista em automação residencial e sistemas smart home.",
@@ -91,11 +91,11 @@ const profissionais = [
     categoria: "Encanador",
     avaliacao: 4.8,
     numeroAvaliacoes: 178,
-    telefone: "(11) 94321-0987",
+    telefone: "(21) 94321-0987",
     email: "marcos.costa@email.com",
     endereco: "Av. Limpa, 654",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Rio de Janeiro",
+    estado: "RJ",
     precoHora: 90,
     experienciaAnos: 12,
     descricao: "Especialista em desentupimento de tubulações e limpeza de caixas d'água.",
@@ -108,11 +108,11 @@ const profissionais = [
     categoria: "Encanador",
     avaliacao: 4.7,
     numeroAvaliacoes: 134,
-    telefone: "(11) 93210-9876",
+    telefone: "(31) 93210-9876",
     email: "andre.oliveira@email.com",
     endereco: "Rua Predial, 987",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Belo Horizonte",
+    estado: "MG",
     precoHora: 100,
     experienciaAnos: 14,
     descricao: "Encanador com experiência em instalações prediais complexas.",
@@ -143,11 +143,11 @@ const profissionais = [
     categoria: "Pintor",
     avaliacao: 4.8,
     numeroAvaliacoes: 167,
-    telefone: "(11) 91098-7654",
+    telefone: "(21) 91098-7654",
     email: "ricardo.sousa@email.com",
     endereco: "Av. Artística, 258",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Rio de Janeiro",
+    estado: "RJ",
     precoHora: 80,
     experienciaAnos: 11,
     descricao: "Especialista em pintura decorativa e efeitos especiais.",
@@ -160,11 +160,11 @@ const profissionais = [
     categoria: "Pintor",
     avaliacao: 4.6,
     numeroAvaliacoes: 198,
-    telefone: "(11) 90987-6543",
+    telefone: "(31) 90987-6543",
     email: "jose.lima@email.com",
     endereco: "Rua Alta, 369",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Belo Horizonte",
+    estado: "MG",
     precoHora: 70,
     experienciaAnos: 16,
     descricao: "Pintor especializado em fachadas e pintura predial em altura.",
@@ -195,11 +195,11 @@ const profissionais = [
     categoria: "Pedreiro",
     avaliacao: 4.8,
     numeroAvaliacoes: 189,
-    telefone: "(11) 98765-4329",
+    telefone: "(21) 98765-4329",
     email: "sebastiao.santos@email.com",
     endereco: "Av. Construtor, 852",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Rio de Janeiro",
+    estado: "RJ",
     precoHora: 90,
     experienciaAnos: 25,
     descricao: "Mestre de obras com vasta experiência em construções e estruturas.",
@@ -230,11 +230,11 @@ const profissionais = [
     categoria: "Marceneiro",
     avaliacao: 4.8,
     numeroAvaliacoes: 92,
-    telefone: "(11) 96543-2107",
+    telefone: "(31) 96543-2107",
     email: "pedro.augusto@email.com",
     endereco: "Rua Antiga, 147",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Belo Horizonte",
+    estado: "MG",
     precoHora: 85,
     experienciaAnos: 16,
     descricao: "Especialista em restauração de móveis antigos e de época.",
@@ -266,11 +266,11 @@ const profissionais = [
     categoria: "Ar Condicionado",
     avaliacao: 4.8,
     numeroAvaliacoes: 234,
-    telefone: "(11) 94321-0985",
+    telefone: "(21) 94321-0985",
     email: "rafael.martins@email.com",
     endereco: "Av. Climatização, 369",
-    cidade: "São Paulo",
-    estado: "SP",
+    cidade: "Rio de Janeiro",
+    estado: "RJ",
     precoHora: 110,
     experienciaAnos: 11,
     descricao: "Técnico especializado em instalação e manutenção de ar condicionado.",
@@ -285,6 +285,63 @@ export default function SeedDataScreen() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState('');
   const [results, setResults] = useState({ success: 0, error: 0 });
+  const [limpando, setLimpando] = useState(false);
+
+  const limparProfissionais = async () => {
+    if (!db) {
+      Alert.alert('Erro', 'Firebase não está configurado!');
+      return;
+    }
+
+    Alert.alert(
+      '⚠️ Confirmar Limpeza',
+      'Deseja realmente deletar TODOS os profissionais do banco de dados? Esta ação não pode ser desfeita!',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Deletar Tudo',
+          style: 'destructive',
+          onPress: async () => {
+            setLimpando(true);
+            setProgress('Limpando profissionais...');
+            
+            try {
+              // Busca todos os documentos da coleção 'profissionais'
+              const querySnapshot = await getDocs(collection(db, 'profissionais'));
+              const total = querySnapshot.size;
+              let deletados = 0;
+              let erros = 0;
+
+              // Deleta cada documento
+              for (const docSnap of querySnapshot.docs) {
+                try {
+                  setProgress(`Deletando profissional... (${deletados + 1}/${total})`);
+                  await deleteDoc(doc(db, 'profissionais', docSnap.id));
+                  deletados++;
+                } catch (error) {
+                  console.error(`Erro ao deletar profissional ${docSnap.id}:`, error);
+                  erros++;
+                }
+              }
+
+              setLimpando(false);
+              setProgress('');
+              
+              Alert.alert(
+                'Limpeza Concluída!',
+                `✅ Deletados: ${deletados}\n❌ Erros: ${erros}\n📦 Total: ${total}`,
+                [{ text: 'OK' }]
+              );
+            } catch (error: any) {
+              setLimpando(false);
+              setProgress('');
+              Alert.alert('Erro', `Erro ao limpar dados: ${error.message}`);
+            }
+          }
+        }
+      ]
+    );
+  };
 
   const seedProfissionais = async () => {
     if (!db) {
@@ -369,23 +426,35 @@ export default function SeedDataScreen() {
           <Text style={styles.infoText}>• 2 Marceneiros</Text>
           <Text style={styles.infoText}>• 1 Jardineiro</Text>
           <Text style={styles.infoText}>• 1 Técnico de Ar Condicionado</Text>
+          <Text style={styles.infoText}>• Cidades: São Paulo, Rio de Janeiro e Belo Horizonte</Text>
         </View>
 
-        {loading ? (
+        {(loading || limpando) ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#007AFF" />
             <Text style={styles.progressText}>{progress}</Text>
-            <Text style={styles.resultsText}>
-              ✅ Sucessos: {results.success} | ❌ Erros: {results.error}
-            </Text>
+            {loading && (
+              <Text style={styles.resultsText}>
+                ✅ Sucessos: {results.success} | ❌ Erros: {results.error}
+              </Text>
+            )}
           </View>
         ) : (
-          <TouchableOpacity 
-            style={styles.button}
-            onPress={seedProfissionais}
-          >
-            <Text style={styles.buttonText}>🚀 Iniciar Seed</Text>
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity 
+              style={[styles.button, styles.buttonDanger]}
+              onPress={limparProfissionais}
+            >
+              <Text style={styles.buttonText}>🗑️ Limpar Todos os Profissionais</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.button}
+              onPress={seedProfissionais}
+            >
+              <Text style={styles.buttonText}>🚀 Iniciar Seed</Text>
+            </TouchableOpacity>
+          </>
         )}
 
         {progress === 'Concluído!' && (
@@ -499,6 +568,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 5,
+  },
+  buttonDanger: {
+    backgroundColor: '#FF3B30',
+    shadowColor: '#FF3B30',
+    marginBottom: 12,
   },
   buttonText: {
     color: '#fff',

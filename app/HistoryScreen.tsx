@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
     Alert,
     Animated,
     Image,
@@ -15,6 +16,7 @@ import {
     TouchableWithoutFeedback,
     View
 } from 'react-native';
+import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes } from '../hooks/useFirebase';
 
 // Define os possíveis status que um serviço pode ter
 type StatusServico = 'aprovado' | 'rejeitado' | 'pendente';
@@ -194,15 +196,18 @@ const perfisClientesMock: { [key: number]: PerfilCliente } = {
 export default function HistoryScreen() {
   // Hook para navegação entre telas
   const router = useRouter();
+  const { user } = useAuth();
+  const { buscarSolicitacoesUsuario } = useSolicitacoes();
+  const { profissionais } = useProfissionais();
+  const { criarAvaliacao } = useAvaliacoes();
   
   // Estado que controla qual aba está ativa: 'prestados' ou 'solicitados'
   const [abaAtiva, setAbaAtiva] = useState<'prestados' | 'solicitados'>('prestados');
   
-  // Estado que armazena a lista de serviços prestados (dados mockados)
-  const [servicosPrestados] = useState<ServicoPrestado[]>(servicosPrestadosMock);
-  
-  // Estado que armazena a lista de serviços solicitados (dados mockados)
-  const [servicosSolicitados] = useState<ServicoSolicitado[]>(servicosSolicitadosMock);
+  // Estados para serviços reais do Firebase
+  const [servicosSolicitados, setServicosSolicitados] = useState<any[]>([]);
+  const [servicosPrestados, setServicosPrestados] = useState<any[]>([]);
+  const [carregando, setCarregando] = useState(false);
 
   // Estados para o modal de avaliação
   const [mostrarModalAvaliacao, setMostrarModalAvaliacao] = useState(false);
@@ -261,6 +266,72 @@ export default function HistoryScreen() {
     });
   }, [fadeAnim, slideAnim, cardAnimations, servicosPrestados, servicosSolicitados]);
 
+  // Carrega os serviços do Firebase
+  useEffect(() => {
+    const carregarServicos = async () => {
+      if (!user) return;
+      
+      setCarregando(true);
+      try {
+        // Busca solicitações do usuário (serviços solicitados)
+        const resultado = await buscarSolicitacoesUsuario(user.uid);
+        
+        if (resultado.success && resultado.data) {
+          // Converte solicitações para o formato esperado
+          const servicosFormatados = resultado.data.map((solicitacao: any) => {
+            // Busca dados do profissional
+            const profissional = profissionais.find((p: any) => p.id === solicitacao.profissionalId);
+            
+            // Formata data
+            let dataFormatada = '';
+            if (solicitacao.criadoEm) {
+              const timestamp = solicitacao.criadoEm.toDate ? solicitacao.criadoEm.toDate() : new Date(solicitacao.criadoEm);
+              dataFormatada = timestamp.toLocaleDateString('pt-BR', { 
+                day: '2-digit', 
+                month: 'short', 
+                year: 'numeric' 
+              });
+            }
+            
+            // Só inclui telefone se a solicitação foi aceita ou concluída
+            // Mapeia status do Firestore para o formato esperado
+            let statusFormatado = solicitacao.status || 'pendente';
+            if (statusFormatado === 'aceita' || statusFormatado === 'concluida') {
+              statusFormatado = 'aprovado'; // Normaliza para o formato usado na UI
+            } else if (statusFormatado === 'recusada') {
+              statusFormatado = 'rejeitado'; // Normaliza para o formato usado na UI
+            }
+            
+            const statusAceito = solicitacao.status === 'aceita' || solicitacao.status === 'concluida';
+            const telefoneProfissional = statusAceito ? (profissional?.telefone || '') : '';
+            
+            return {
+              id: solicitacao.id,
+              profissional: profissional?.nome || 'Profissional',
+              especialidade: profissional?.categoria || profissional?.especialidade || '',
+              data: dataFormatada,
+              status: statusFormatado,
+              statusOriginal: solicitacao.status || 'pendente', // Mantém o status original do Firestore
+              imagem: profissional?.imagem || null,
+              solicitacaoId: solicitacao.id,
+              profissionalId: solicitacao.profissionalId,
+              telefone: telefoneProfissional,
+              email: statusAceito ? (profissional?.email || '') : ''
+            };
+          });
+          
+          setServicosSolicitados(servicosFormatados);
+        }
+      } catch (error) {
+        console.error('Erro ao carregar serviços:', error);
+      } finally {
+        setCarregando(false);
+      }
+    };
+    
+    carregarServicos();
+  }, [user, buscarSolicitacoesUsuario, profissionais]);
+
   // Separa os serviços prestados por status (aprovado, pendente, rejeitado)
   // Usa useMemo para evitar recalcular a cada render
   const separarServicosPrestados = useMemo(() => {
@@ -270,6 +341,25 @@ export default function HistoryScreen() {
       rejeitado: servicosPrestados.filter((servico) => servico.status === 'rejeitado'),
     };
   }, [servicosPrestados]);
+
+  // Separa os serviços solicitados por status
+  const separarServicosSolicitados = useMemo(() => {
+    return {
+      aprovado: servicosSolicitados.filter((servico: any) => 
+        servico.status === 'aprovado' || 
+        (servico as any).statusOriginal === 'aceita' || 
+        (servico as any).statusOriginal === 'concluida'
+      ),
+      pendente: servicosSolicitados.filter((servico: any) => 
+        servico.status === 'pendente' || 
+        (servico as any).statusOriginal === 'pendente'
+      ),
+      rejeitado: servicosSolicitados.filter((servico: any) => 
+        servico.status === 'rejeitado' || 
+        (servico as any).statusOriginal === 'recusada'
+      ),
+    };
+  }, [servicosSolicitados]);
 
   // Função que renderiza as estrelas de avaliação
   // Recebe um rating (1-5) e retorna 5 ícones de estrela (preenchida ou vazia)
@@ -344,17 +434,49 @@ export default function HistoryScreen() {
     });
   };
 
-  // Função que salva a avaliação
-  const salvarAvaliacao = () => {
+  // Função que salva a avaliação no Firebase
+  const salvarAvaliacao = async () => {
     if (avaliacoes.qualidade === 0 || avaliacoes.preco === 0 || 
         avaliacoes.pontualidade === 0 || avaliacoes.tratoPessoal === 0) {
       Alert.alert('Atenção', 'Por favor, avalie todas as categorias.');
       return;
     }
 
-    // Aqui você pode salvar a avaliação no Firebase ou fazer o que for necessário
-    Alert.alert('Sucesso', 'Avaliação salva com sucesso!');
-    fecharModalAvaliacao();
+    if (!servicoAvaliando || !user) {
+      Alert.alert('Erro', 'Dados insuficientes para salvar a avaliação.');
+      return;
+    }
+
+    try {
+      // Calcula média das avaliações
+      const notaMedia = (avaliacoes.qualidade + avaliacoes.preco + avaliacoes.pontualidade + avaliacoes.tratoPessoal) / 4;
+      
+      // Pega o ID do profissional (pode vir de diferentes campos dependendo se é serviço prestado ou solicitado)
+      const profissionalId = (servicoAvaliando as any).profissionalId || (servicoAvaliando as any).id?.toString();
+      
+      if (!profissionalId) {
+        Alert.alert('Erro', 'Não foi possível identificar o profissional.');
+        return;
+      }
+
+      // Salva a avaliação no Firebase
+      const resultado = await criarAvaliacao(
+        profissionalId,
+        user.uid,
+        notaMedia,
+        undefined,
+        avaliacoes
+      );
+      
+      if (resultado.success) {
+        Alert.alert('Sucesso', 'Avaliação salva com sucesso!');
+        fecharModalAvaliacao();
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao salvar avaliação');
+      }
+    } catch (error: any) {
+      Alert.alert('Erro', 'Erro ao salvar avaliação: ' + error.message);
+    }
   };
 
   // Função que abre o modal de perfil do cliente
@@ -507,7 +629,17 @@ export default function HistoryScreen() {
         ]}
       >
         {/* Imagem do perfil do profissional */}
-        <Image source={servico.imagem} style={styles.solicitadoImage} />
+        {servico.imagem ? (
+          typeof servico.imagem === 'string' ? (
+            <Image source={{ uri: servico.imagem }} style={styles.solicitadoImage} />
+          ) : (
+            <Image source={servico.imagem} style={styles.solicitadoImage} />
+          )
+        ) : (
+          <View style={[styles.solicitadoImage, { backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' }]}>
+            <Ionicons name="person" size={30} color="#ccc" />
+          </View>
+        )}
 
         {/* Seção com informações do serviço solicitado */}
         <View style={styles.solicitadoInfo}>
@@ -517,19 +649,45 @@ export default function HistoryScreen() {
           <Text style={styles.solicitadoEspecialidade}>{servico.especialidade}</Text>
           {/* Data do serviço */}
           <Text style={styles.solicitadoData}>{servico.data}</Text>
+          
+          {/* Mostra telefone apenas se a solicitação foi aceita ou concluída */}
+          {((servico as any).statusOriginal === 'aceita' || (servico as any).statusOriginal === 'concluida' || servico.status === 'aprovado') && servico.telefone && (
+            <View style={styles.contatoInfo}>
+              <Ionicons name="call" size={14} color="#D97904" />
+              <Text style={styles.contatoText}>{servico.telefone}</Text>
+            </View>
+          )}
+          
+          {/* Mostra mensagem se ainda está pendente */}
+          {((servico as any).statusOriginal === 'pendente' || servico.status === 'pendente') && (
+            <View style={styles.statusInfo}>
+              <Ionicons name="time-outline" size={14} color="#666" />
+              <Text style={styles.statusText}>Aguardando aprovação do profissional</Text>
+            </View>
+          )}
+          
+          {/* Mostra mensagem se foi recusada */}
+          {((servico as any).statusOriginal === 'recusada' || servico.status === 'rejeitado') && (
+            <View style={styles.statusInfo}>
+              <Ionicons name="close-circle" size={14} color="#ff4444" />
+              <Text style={[styles.statusText, { color: '#ff4444' }]}>Solicitação recusada</Text>
+            </View>
+          )}
         </View>
 
         {/* Container com botões: botão de avaliar - não aparece para serviços rejeitados */}
-        {servico.status !== 'rejeitado' && (
+        {servico.status !== 'rejeitado' && servico.status !== 'recusada' && (
           <View style={styles.solicitadoButtonsContainer}>
-            {/* Botão para avaliar o serviço */}
-            <TouchableOpacity 
-              style={styles.avaliarButton}
-              onPress={() => abrirModalAvaliacao(servico)}
-            >
-              <Ionicons name="star" size={16} color="#fff" />
-              <Text style={styles.avaliarButtonText}>Avaliar</Text>
-            </TouchableOpacity>
+            {/* Botão para avaliar o serviço - só aparece se foi aceito */}
+            {(servico.status === 'aceita' || servico.status === 'concluida' || servico.status === 'aprovado') && (
+              <TouchableOpacity 
+                style={styles.avaliarButton}
+                onPress={() => abrirModalAvaliacao(servico)}
+              >
+                <Ionicons name="star" size={16} color="#fff" />
+                <Text style={styles.avaliarButtonText}>Avaliar</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </Animated.View>
@@ -648,8 +806,13 @@ export default function HistoryScreen() {
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
           >
-            {/* Verifica se há serviços solicitados */}
-            {servicosSolicitados.length === 0 ? (
+            {/* Verifica se está carregando ou há serviços solicitados */}
+            {carregando ? (
+              <View style={styles.emptyContainer}>
+                <ActivityIndicator size="large" color="#D97904" />
+                <Text style={styles.emptyTitle}>Carregando serviços...</Text>
+              </View>
+            ) : servicosSolicitados.length === 0 ? (
               // Se não houver serviços, exibe mensagem vazia
               <View style={styles.emptyContainer}>
                 <Ionicons name="leaf-outline" size={42} color="#ccc" />
@@ -659,12 +822,27 @@ export default function HistoryScreen() {
                 </Text>
               </View>
             ) : (
-              // Se houver serviços, renderiza cada card
-              servicosSolicitados.map((servico) => (
-                <View key={servico.id} style={styles.cardWrapper}>
-                  {renderServicoSolicitado(servico)}
-                </View>
-              ))
+              // Se houver serviços, renderiza organizados por status
+              <>
+                {(['aprovado', 'pendente', 'rejeitado'] as StatusServico[]).map((status) => {
+                  const lista = separarServicosSolicitados[status];
+                  if (!lista.length) return null;
+
+                  return (
+                    <View key={status} style={styles.statusSection}>
+                      <View style={styles.statusTitleContainer}>
+                        {getStatusIcon(status)}
+                        <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
+                      </View>
+                      {lista.map((servico: any) => (
+                        <View key={servico.id} style={styles.cardWrapper}>
+                          {renderServicoSolicitado(servico)}
+                        </View>
+                      ))}
+                    </View>
+                  );
+                })}
+              </>
             )}
           </ScrollView>
         )}
@@ -1140,6 +1318,34 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#999',
     marginTop: 4,
+  },
+  // Container para informações de contato
+  contatoInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  // Texto do contato: cor laranja, médio
+  contatoText: {
+    fontSize: 13,
+    color: '#D97904',
+    fontWeight: '600',
+  },
+  // Container para status pendente
+  statusInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  // Texto de status: cinza, médio
+  statusText: {
+    fontSize: 12,
+    color: '#666',
+    fontStyle: 'italic',
   },
   // Container vazio: centralizado vertical e horizontalmente com espaçamento vertical
   emptyContainer: {

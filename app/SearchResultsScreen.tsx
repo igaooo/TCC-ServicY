@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
     Alert,
     Animated,
     FlatList,
@@ -20,65 +21,18 @@ import {
 } from 'react-native';
 import { useProfissionais } from '../hooks/useFirebase';
 
-const profissionais = [
-  {
-    id: 1,
-    nome: 'Valmir Correia',
-    experiencia: '7 anos de experiência',
-    especialidade: 'Eletricista',
-    imagem: require('../assets/eletricista1.jpg'),
-    avaliacoes: '69 Avaliações',
-    nota: 4.3,
-    favorito: true,
-    cidade: 'São Paulo',
-  },
-  {
-    id: 2,
-    nome: 'Gilberto Lopes',
-    experiencia: '9 anos de experiência',
-    especialidade: 'Eletricista',
-    imagem: require('../assets/eletricista2.jpg'),
-    avaliacoes: '78 Avaliações',
-    nota: 3.7,
-    favorito: false,
-    cidade: 'Rio de Janeiro',
-  },
-  {
-    id: 3,
-    nome: 'Jadir Silva',
-    experiencia: '5 anos de experiência',
-    especialidade: 'Eletricista',
-    imagem: require('../assets/eletricista3.jpg'),
-    avaliacoes: '86 Avaliações',
-    nota: 2.9,
-    favorito: true,
-    cidade: 'São Paulo',
-  },
-  {
-    id: 4,
-    nome: 'Eugênio Alves',
-    experiencia: '6 anos de experiência',
-    especialidade: 'Eletricista',
-    imagem: require('../assets/eletricista4.jpg'),
-    avaliacoes: '92 Avaliações',
-    nota: 3.2,
-    favorito: false,
-    cidade: 'Belo Horizonte',
-  },
-];
-
 // Componente da tela de resultados de busca
 // Exibe profissionais filtrados e permite ordenação e favoritar
 export default function SearchResultsScreen() {
   const params = useLocalSearchParams();
-  const { buscarCidadesDisponiveis } = useProfissionais();
+  const { profissionais, buscarProfissionais, buscarCidadesDisponiveis, loading: profissionaisLoading } = useProfissionais();
   
   // Estado do termo de busca (inicializado com parâmetro da rota)
-  const termoInicial = (params.termo as string) || 'Eletricista';
+  const termoInicial = (params.termo as string) || '';
   const [busca, setBusca] = useState(termoInicial);
   
   // Estado que armazena os IDs dos profissionais favoritados
-  const [favoritos, setFavoritos] = useState<number[]>([1, 3]);
+  const [favoritos, setFavoritos] = useState<string[]>([]);
   
   // Estado que controla a ordem de classificação (true = melhor para pior, false = pior para melhor)
   const [ordenacaoAscendente, setOrdenacaoAscendente] = useState(true);
@@ -94,32 +48,71 @@ export default function SearchResultsScreen() {
   const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
   const router = useRouter();
 
-  // Carrega cidades disponíveis quando o componente monta
+  // Carrega profissionais do Firebase quando o componente monta
   useEffect(() => {
-    const carregarCidades = async () => {
-      const resultado = await buscarCidadesDisponiveis();
-      if (resultado.success && resultado.data && resultado.data.length > 0) {
-        // Se o Firebase retornou cidades, usa elas
-        setCidadesDisponiveis(resultado.data);
-      } else {
-        // Fallback: extrai cidades dos profissionais mockados quando Firebase não está disponível
-        const cidadesMockadas = Array.from(new Set(profissionais.map(p => p.cidade).filter(Boolean))).sort();
-        setCidadesDisponiveis(cidadesMockadas);
+    const carregarProfissionais = async () => {
+      // Sempre busca todos os profissionais primeiro
+      // O filtro será feito localmente no useMemo
+      console.log('🔍 Carregando profissionais do Firebase...');
+      const resultado = await buscarProfissionais(undefined, 100); // Busca até 100 profissionais
+      console.log('✅ Profissionais carregados:', resultado.data?.length || 0);
+      if (resultado.data && resultado.data.length > 0) {
+        console.log('📋 Primeiro profissional:', resultado.data[0]);
       }
     };
-    carregarCidades();
-  }, [buscarCidadesDisponiveis]);
+    carregarProfissionais();
+  }, [buscarProfissionais]);
 
   // Atualiza o termo de busca quando os parâmetros da rota mudarem
-  React.useEffect(() => {
+  useEffect(() => {
     if (params.termo) {
       setBusca(params.termo as string);
     }
   }, [params.termo]);
 
+  // Carrega cidades disponíveis quando o componente monta
+  useEffect(() => {
+    const carregarCidades = async () => {
+      const resultado = await buscarCidadesDisponiveis();
+      if (resultado.success && resultado.data && resultado.data.length > 0) {
+        setCidadesDisponiveis(resultado.data);
+      }
+    };
+    carregarCidades();
+  }, [buscarCidadesDisponiveis]);
+
+
   // Filtra e ordena profissionais por nota de avaliação (memoizado para performance)
   const profissionaisOrdenados = useMemo(() => {
     let profissionaisFiltrados = [...profissionais];
+    
+    console.log('🔍 Filtrando profissionais:', {
+      total: profissionais.length,
+      busca: busca.trim(),
+      profissionaisFiltradosInicial: profissionaisFiltrados.length
+    });
+    
+    // Filtra por termo de busca (se houver) - busca case-insensitive e parcial
+    if (busca.trim()) {
+      const termoBusca = busca.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); // Remove acentos
+      profissionaisFiltrados = profissionaisFiltrados.filter(prof => {
+        const nome = (prof.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const especialidade = (prof.especialidade || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const categoria = (prof.categoria || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        
+        const match = nome.includes(termoBusca) ||
+               especialidade.includes(termoBusca) ||
+               categoria.includes(termoBusca);
+        
+        if (match) {
+          console.log('✅ Match encontrado:', prof.nome, { nome, especialidade, categoria, termoBusca });
+        }
+        
+        return match;
+      });
+      
+      console.log('📊 Após filtro de busca:', profissionaisFiltrados.length, 'profissionais');
+    }
     
     // Filtra por cidade se houver uma selecionada
     if (cidadeSelecionada) {
@@ -128,17 +121,20 @@ export default function SearchResultsScreen() {
       );
     }
     
-    // Ordena por nota
+    // Ordena por avaliação
     return profissionaisFiltrados.sort((a, b) => {
+      const avaliacaoA = a.avaliacao || 0;
+      const avaliacaoB = b.avaliacao || 0;
+      
       if (ordenacaoAscendente) {
         // Ordena do melhor para o pior (maior nota primeiro)
-        return b.nota - a.nota;
+        return avaliacaoB - avaliacaoA;
       } else {
         // Ordena do pior para o melhor (menor nota primeiro)
-        return a.nota - b.nota;
+        return avaliacaoA - avaliacaoB;
       }
     });
-  }, [ordenacaoAscendente, cidadeSelecionada]);
+  }, [ordenacaoAscendente, cidadeSelecionada, busca, profissionais]);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -176,7 +172,12 @@ export default function SearchResultsScreen() {
   }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente, profissionaisOrdenados]);
 
   // Função que adiciona ou remove um profissional dos favoritos
-  const toggleFavorito = (id: number) => {
+  const toggleFavorito = (id: string) => {
+    // Cria animação se não existir
+    if (!cardAnimations[id]) {
+      cardAnimations[id] = new Animated.Value(1);
+    }
+    
     // Animação visual ao favoritar/desfavoritar
     Animated.sequence([
       Animated.timing(cardAnimations[id], {
@@ -249,15 +250,18 @@ export default function SearchResultsScreen() {
     setMostrarModalCompartilhamento(false);
     
     // Navega para a tela de solicitação de contato com os dados do profissional
+    const avaliacao = profissionalSelecionado.avaliacao || 0;
+    const nota = typeof avaliacao === 'number' ? avaliacao : parseFloat(avaliacao) || 0;
+    
     router.push({
       pathname: '/ContactRequestScreen',
       params: {
-        profissionalId: profissionalSelecionado.id.toString(),
-        nome: profissionalSelecionado.nome,
-        especialidade: profissionalSelecionado.especialidade,
-        avaliacao: profissionalSelecionado.avaliacao,
-        nota: profissionalSelecionado.nota.toString(),
-        imagemId: profissionalSelecionado.id.toString(),
+        profissionalId: profissionalSelecionado.id || '',
+        nome: profissionalSelecionado.nome || 'Profissional',
+        especialidade: profissionalSelecionado.especialidade || profissionalSelecionado.categoria || '',
+        avaliacao: nota.toString(),
+        nota: nota.toString(),
+        imagemId: profissionalSelecionado.id || '',
       },
     });
 
@@ -353,80 +357,117 @@ export default function SearchResultsScreen() {
         </View>
       </Animated.View>
 
-      <FlatList
-        data={profissionaisOrdenados}
-        keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={styles.listContainer}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => {
-          // Garantir que a animação existe
-          if (!cardAnimations[item.id]) {
-            cardAnimations[item.id] = new Animated.Value(1);
-          }
-          
-          return (
-            <Animated.View 
-              style={[
-                styles.card,
-                {
-                  opacity: cardAnimations[item.id],
-                  transform: [
-                    { 
-                      translateY: cardAnimations[item.id].interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [50, 0],
-                      })
-                    },
-                    { scale: cardAnimations[item.id] }
-                  ]
-                }
-              ]}
-            >
-            <Image source={item.imagem} style={styles.image} />
-            <View style={styles.cardInfo}>
-              <View style={styles.cardHeader}>
-                <View style={styles.nameContainer}>
-                  <Text style={styles.nome}>{item.nome}</Text>
-                  <View style={styles.statusBadge}>
-                    <Text style={styles.statusText}>Disponível</Text>
+      {profissionaisLoading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#D97904" />
+          <Text style={styles.loadingText}>Carregando profissionais...</Text>
+        </View>
+      ) : profissionaisOrdenados.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Ionicons name="search-outline" size={64} color="#ccc" />
+          <Text style={styles.emptyText}>Nenhum profissional encontrado</Text>
+          <Text style={styles.emptySubtext}>
+            {busca.trim() ? `Tente buscar por outro termo` : 'Tente usar o Seed de Dados para popular o banco'}
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={profissionaisOrdenados}
+          keyExtractor={(item) => item.id || String(Math.random())}
+          contentContainerStyle={styles.listContainer}
+          showsVerticalScrollIndicator={false}
+          renderItem={({ item, index }) => {
+            const itemId = item.id || String(index);
+            const avaliacao = item.avaliacao || 0;
+            const nota = typeof avaliacao === 'number' ? avaliacao : parseFloat(avaliacao) || 0;
+            
+            // Garantir que a animação existe
+            if (!cardAnimations[itemId]) {
+              cardAnimations[itemId] = new Animated.Value(1);
+            }
+            
+            return (
+              <Animated.View 
+                style={[
+                  styles.card,
+                  {
+                    opacity: cardAnimations[itemId],
+                    transform: [
+                      { 
+                        translateY: cardAnimations[itemId].interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [50, 0],
+                        })
+                      },
+                      { scale: cardAnimations[itemId] }
+                    ]
+                  }
+                ]}
+              >
+                {item.imagem ? (
+                  <Image source={{ uri: item.imagem }} style={styles.image} />
+                ) : (
+                  <View style={[styles.image, styles.imagePlaceholder]}>
+                    <Ionicons name="person" size={40} color="#ccc" />
+                  </View>
+                )}
+                <View style={styles.cardInfo}>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.nameContainer}>
+                      <Text style={styles.nome}>{item.nome || 'Profissional'}</Text>
+                      <View style={styles.statusBadge}>
+                        <Text style={styles.statusText}>
+                          {item.disponivel !== false ? 'Disponível' : 'Indisponível'}
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity onPress={() => toggleFavorito(itemId)}>
+                      <Ionicons
+                        name={favoritos.includes(itemId) ? 'heart' : 'heart-outline'}
+                        size={22}
+                        color={favoritos.includes(itemId) ? '#ff4444' : '#ccc'}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.especialidade}>
+                    {item.categoria || item.especialidade || 'Profissional'}
+                  </Text>
+                  <View style={styles.ratingRow}>
+                    <View style={styles.ratingItem}>
+                      <Ionicons name="star" size={14} color="#FFD700" />
+                      <Text style={styles.ratingText}>{nota.toFixed(1)}</Text>
+                      {item.numeroAvaliacoes && (
+                        <Text style={styles.ratingCount}>
+                          {' '}({item.numeroAvaliacoes})
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                  <View style={styles.bottomRow}>
+                    <View style={styles.stars}>
+                      {Array.from({ length: Math.floor(nota) }).map((_, i) => (
+                        <Ionicons key={i} name="star" size={14} color="#FFD700" />
+                      ))}
+                      {nota % 1 >= 0.5 && Math.floor(nota) < 5 && (
+                        <Ionicons name="star-half" size={14} color="#FFD700" />
+                      )}
+                      {Math.floor(nota) === 0 && (
+                        <Text style={styles.noRatingText}>Sem avaliações</Text>
+                      )}
+                    </View>
+                    <TouchableOpacity
+                      style={styles.button}
+                      onPress={() => handleContratar(item)}
+                    >
+                      <Text style={styles.buttonText}>Contratar</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
-                <TouchableOpacity onPress={() => toggleFavorito(item.id)}>
-                  <Ionicons
-                    name={favoritos.includes(item.id) ? 'heart' : 'heart-outline'}
-                    size={22}
-                    color={favoritos.includes(item.id) ? '#ff4444' : '#ccc'}
-                  />
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.especialidade}>{item.especialidade}</Text>
-              <View style={styles.ratingRow}>
-                <View style={styles.ratingItem}>
-                  <Ionicons name="star" size={14} color="#FFD700" />
-                  <Text style={styles.ratingText}>{item.nota.toFixed(1)}</Text>
-                </View>
-              </View>
-              <View style={styles.bottomRow}>
-                <View style={styles.stars}>
-                  {Array.from({ length: Math.floor(item.nota) }).map((_, i) => (
-                    <Ionicons key={i} name="star" size={14} color="#FFD700" />
-                  ))}
-                  {item.nota % 1 >= 0.5 && Math.floor(item.nota) < 5 && (
-                    <Ionicons name="star-half" size={14} color="#FFD700" />
-                  )}
-                </View>
-                <TouchableOpacity
-                  style={styles.button}
-                  onPress={() => handleContratar(item)}
-                >
-                  <Text style={styles.buttonText}>Contratar</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-            </Animated.View>
-          );
-        }}
+              </Animated.View>
+            );
+          }}
         />
+      )}
 
       {/* Modal de Seleção de Cidade */}
       <Modal
@@ -902,6 +943,50 @@ const styles = StyleSheet.create({
   cidadeItemTextSelected: {
     color: '#D97904',
     fontWeight: '600',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#666',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#666',
+    marginTop: 16,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#999',
+    marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 40,
+  },
+  imagePlaceholder: {
+    backgroundColor: '#f0f0f0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  ratingCount: {
+    fontSize: 12,
+    color: '#999',
+  },
+  noRatingText: {
+    fontSize: 12,
+    color: '#999',
+    marginLeft: 4,
   },
 });
 
