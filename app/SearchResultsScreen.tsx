@@ -20,11 +20,14 @@ import {
     View,
 } from 'react-native';
 import { useProfissionais } from '../hooks/useFirebase';
+import { useFirebaseContext } from '../config/FirebaseProvider';
+import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
 
 // Componente da tela de resultados de busca
 // Exibe profissionais filtrados e permite ordenação e favoritar
 export default function SearchResultsScreen() {
   const params = useLocalSearchParams();
+  const { db } = useFirebaseContext();
   const { profissionais, buscarProfissionais, buscarCidadesDisponiveis, loading: profissionaisLoading } = useProfissionais();
   
   // Estado do termo de busca (inicializado com parâmetro da rota)
@@ -48,6 +51,11 @@ export default function SearchResultsScreen() {
   const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
   const router = useRouter();
 
+  // Estado local para profissionais (será atualizado pelo listener em tempo real)
+  // Usa um ref para rastrear se já recebeu dados do listener
+  const [profissionaisLocais, setProfissionaisLocais] = useState<any[]>([]);
+  const listenerIniciadoRef = useRef(false);
+  
   // Carrega profissionais do Firebase quando o componente monta
   useEffect(() => {
     const carregarProfissionais = async () => {
@@ -62,6 +70,43 @@ export default function SearchResultsScreen() {
     };
     carregarProfissionais();
   }, [buscarProfissionais]);
+
+  // Listener em tempo real para atualizar profissionais automaticamente
+  useEffect(() => {
+    if (!db) return;
+
+    let q;
+    try {
+      q = query(
+        collection(db, 'profissionais'),
+        orderBy('avaliacao', 'desc'),
+        limit(100)
+      );
+    } catch (error) {
+      // Se orderBy falhar, tenta sem orderBy
+      q = query(
+        collection(db, 'profissionais'),
+        limit(100)
+      );
+    }
+
+    const unsubscribe = onSnapshot(
+      q,
+      (querySnapshot) => {
+        const dados = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        setProfissionaisLocais(dados);
+        listenerIniciadoRef.current = true;
+      },
+      (error) => {
+        console.warn('Erro no listener de profissionais:', error);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [db]);
 
   // Atualiza o termo de busca quando os parâmetros da rota mudarem
   useEffect(() => {
@@ -83,11 +128,13 @@ export default function SearchResultsScreen() {
 
 
   // Filtra e ordena profissionais por nota de avaliação (memoizado para performance)
+  // Usa profissionaisLocais se o listener já iniciou, senão usa profissionais do hook
+  const profissionaisParaUsar = listenerIniciadoRef.current ? profissionaisLocais : profissionais;
   const profissionaisOrdenados = useMemo(() => {
-    let profissionaisFiltrados = [...profissionais];
+    let profissionaisFiltrados = [...profissionaisParaUsar];
     
     console.log('🔍 Filtrando profissionais:', {
-      total: profissionais.length,
+      total: profissionaisParaUsar.length,
       busca: busca.trim(),
       profissionaisFiltradosInicial: profissionaisFiltrados.length
     });
@@ -100,12 +147,19 @@ export default function SearchResultsScreen() {
         const especialidade = (prof.especialidade || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         const categoria = (prof.categoria || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         
+        // Verifica também o array de serviços
+        const servicos = Array.isArray(prof.servicos) 
+          ? prof.servicos.map((s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+          : [];
+        const temServicoMatch = servicos.some((servico: string) => servico.includes(termoBusca));
+        
         const match = nome.includes(termoBusca) ||
                especialidade.includes(termoBusca) ||
-               categoria.includes(termoBusca);
+               categoria.includes(termoBusca) ||
+               temServicoMatch;
         
         if (match) {
-          console.log('✅ Match encontrado:', prof.nome, { nome, especialidade, categoria, termoBusca });
+          console.log('✅ Match encontrado:', prof.nome, { nome, especialidade, categoria, servicos, termoBusca });
         }
         
         return match;
@@ -134,7 +188,7 @@ export default function SearchResultsScreen() {
         return avaliacaoA - avaliacaoB;
       }
     });
-  }, [ordenacaoAscendente, cidadeSelecionada, busca, profissionais]);
+  }, [ordenacaoAscendente, cidadeSelecionada, busca, profissionaisParaUsar]);
 
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -280,6 +334,35 @@ export default function SearchResultsScreen() {
   // Alterna a ordem de classificação dos profissionais
   const handleOrdenarPorAvaliacao = () => {
     setOrdenacaoAscendente(!ordenacaoAscendente);
+  };
+
+  // Função helper para determinar qual serviço/categoria mostrar no card
+  const obterTextoExibicao = (item: any): string => {
+    // Se houver uma busca ativa, verifica se algum serviço corresponde
+    if (busca.trim()) {
+      const termoBusca = busca.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const servicos = Array.isArray(item.servicos) ? item.servicos : [];
+      
+      // Encontra serviços que correspondem à busca
+      const servicosCorrespondentes = servicos.filter((servico: string) => {
+        const servicoNormalizado = (servico || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return servicoNormalizado.includes(termoBusca);
+      });
+      
+      // Se encontrou serviços correspondentes, mostra eles (ou o primeiro se houver múltiplos)
+      if (servicosCorrespondentes.length > 0) {
+        // Se houver múltiplos, mostra todos separados por vírgula (máximo 2 para não ficar muito longo)
+        return servicosCorrespondentes.slice(0, 2).join(', ');
+      }
+    }
+    
+    // Caso contrário, mostra categoria, especialidade ou serviços (se houver)
+    if (item.categoria) return item.categoria;
+    if (item.especialidade) return item.especialidade;
+    if (Array.isArray(item.servicos) && item.servicos.length > 0) {
+      return item.servicos[0];
+    }
+    return 'Profissional';
   };
 
   return (
@@ -430,7 +513,7 @@ export default function SearchResultsScreen() {
                     </TouchableOpacity>
                   </View>
                   <Text style={styles.especialidade}>
-                    {item.categoria || item.especialidade || 'Profissional'}
+                    {obterTextoExibicao(item)}
                   </Text>
                   <View style={styles.ratingRow}>
                     <View style={styles.ratingItem}>

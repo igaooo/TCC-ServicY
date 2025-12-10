@@ -161,7 +161,7 @@ export const useProfissionais = () => {
         if (limite) {
           q = query(q, limit(limite));
         }
-      } catch (orderByError: any) {
+      } catch {
         // Se orderBy falhar (por falta de índice), tenta sem orderBy
         q = query(collection(db, 'profissionais'));
         
@@ -353,22 +353,53 @@ export const useUsuarios = () => {
       const docRef = doc(db, 'usuarios', userId);
       const docSnap = await getDoc(docRef);
       
+      // Prepara os dados para salvar (garante que cidade e estado sempre sejam incluídos)
+      const dadosParaSalvar: any = {
+        ...dados,
+        atualizadoEm: new Date()
+      };
+      
+      // Garante que cidade e estado estejam sempre presentes (mesmo que vazios)
+      if (!('cidade' in dadosParaSalvar)) {
+        dadosParaSalvar.cidade = '';
+      }
+      if (!('estado' in dadosParaSalvar)) {
+        dadosParaSalvar.estado = '';
+      }
+      
+      // Debug: verificar dados antes de salvar no Firestore
+      console.log('🔥 Salvando no Firestore:', {
+        userId,
+        dadosParaSalvar,
+        documentoExiste: docSnap.exists()
+      });
+      
       if (docSnap.exists()) {
         // Se existe, atualiza
-        await updateDoc(docRef, {
-          ...dados,
-          atualizadoEm: new Date()
-        });
+        await updateDoc(docRef, dadosParaSalvar);
+        console.log('✅ Documento atualizado com sucesso');
       } else {
         // Se não existe, cria o documento
         await setDoc(docRef, {
-          ...dados,
-          criadoEm: new Date(),
-          atualizadoEm: new Date()
+          ...dadosParaSalvar,
+          criadoEm: new Date()
+        });
+        console.log('✅ Documento criado com sucesso');
+      }
+      
+      // Verifica se foi salvo corretamente
+      const docVerificacao = await getDoc(docRef);
+      if (docVerificacao.exists()) {
+        const dadosSalvos = docVerificacao.data();
+        console.log('✅ Dados salvos verificados:', {
+          cidade: dadosSalvos.cidade,
+          estado: dadosSalvos.estado
         });
       }
+      
       return { success: true };
     } catch (error: any) {
+      console.error('❌ Erro ao atualizar perfil:', error);
       return { success: false, error: error.message || 'Erro ao atualizar perfil' };
     } finally {
       setLoading(false);
@@ -412,13 +443,18 @@ export const useSolicitacoes = () => {
 
     setLoading(true);
     try {
-      const docRef = await addDoc(collection(db, 'solicitacoes'), {
+      const dadosParaSalvar = {
         ...dadosSolicitacao,
         status: 'pendente',
         criadoEm: new Date()
-      });
+      };
+      console.log('💾 Salvando solicitação no Firebase:', dadosParaSalvar);
+      
+      const docRef = await addDoc(collection(db, 'solicitacoes'), dadosParaSalvar);
+      console.log('✅ Solicitação criada com sucesso! ID:', docRef.id, 'ProfissionalId:', dadosSolicitacao.profissionalId);
       return { success: true, id: docRef.id };
     } catch (error: any) {
+      console.error('❌ Erro ao criar solicitação:', error);
       return { success: false, error: error.message || 'Erro ao criar solicitação' };
     } finally {
       setLoading(false);
@@ -430,12 +466,15 @@ export const useSolicitacoes = () => {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
-    setLoading(true);
+    if (!userId) {
+      return { success: false, error: 'ID do usuário não fornecido' };
+    }
+
     try {
+      // Remove orderBy para evitar necessidade de índice composto
       const q = query(
         collection(db, 'solicitacoes'), 
-        where('usuarioId', '==', userId),
-        orderBy('criadoEm', 'desc')
+        where('usuarioId', '==', userId)
       );
       const querySnapshot = await getDocs(q);
       const dados = querySnapshot.docs.map(doc => ({
@@ -443,61 +482,65 @@ export const useSolicitacoes = () => {
         ...doc.data()
       }));
       
+      // Ordena manualmente por data (mais recente primeiro)
+      dados.sort((a: any, b: any) => {
+        const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+        const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+        return dataB.getTime() - dataA.getTime();
+      });
+      
+      console.log('📥 Solicitações do usuário encontradas:', dados.length);
       return { success: true, data: dados };
     } catch (error: any) {
+      console.error('❌ Erro ao buscar solicitações do usuário:', error);
       return { success: false, error: error.message || 'Erro ao buscar solicitações' };
-    } finally {
-      setLoading(false);
     }
   };
 
-  const buscarSolicitacoesProfissional = async (profissionalId: string) => {
+  const buscarSolicitacoesProfissional = async (profissionalId: string, apenasPendentes: boolean = true) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
-    setLoading(true);
+    if (!profissionalId) {
+      return { success: false, error: 'ID do profissional não fornecido' };
+    }
+
     try {
-      const q = query(
-        collection(db, 'solicitacoes'), 
-        where('profissionalId', '==', profissionalId),
-        where('status', '==', 'pendente'),
-        orderBy('criadoEm', 'desc')
-      );
+      let q;
+      
+      if (apenasPendentes) {
+        // Busca apenas pendentes - sem orderBy para evitar necessidade de índice
+        q = query(
+          collection(db, 'solicitacoes'), 
+          where('profissionalId', '==', profissionalId),
+          where('status', '==', 'pendente')
+        );
+      } else {
+        // Busca todas as solicitações - sem orderBy para evitar necessidade de índice
+        q = query(
+          collection(db, 'solicitacoes'), 
+          where('profissionalId', '==', profissionalId)
+        );
+      }
+      
       const querySnapshot = await getDocs(q);
       const dados = querySnapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
       
+      // Ordena manualmente por data (mais recente primeiro)
+      dados.sort((a: any, b: any) => {
+        const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+        const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+        return dataB.getTime() - dataA.getTime();
+      });
+      
       return { success: true, data: dados };
     } catch (error: any) {
-      // Se falhar por falta de índice composto, tenta sem orderBy
-      try {
-        const q = query(
-          collection(db, 'solicitacoes'), 
-          where('profissionalId', '==', profissionalId),
-          where('status', '==', 'pendente')
-        );
-        const querySnapshot = await getDocs(q);
-        const dados = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-        
-        // Ordena manualmente por data
-        dados.sort((a: any, b: any) => {
-          const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
-          const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
-          return dataB.getTime() - dataA.getTime();
-        });
-        
-        return { success: true, data: dados };
-      } catch (retryError: any) {
-        return { success: false, error: retryError.message || 'Erro ao buscar solicitações' };
-      }
-    } finally {
-      setLoading(false);
+      console.error('Erro ao buscar solicitações do profissional:', error);
+      return { success: false, error: error.message || 'Erro ao buscar solicitações' };
     }
   };
 

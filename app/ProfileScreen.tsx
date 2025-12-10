@@ -19,7 +19,7 @@ import {
     TouchableWithoutFeedback,
     View,
 } from 'react-native';
-import { useAuth, useUsuarios } from '../hooks/useFirebase';
+import { useAuth, useUsuarios, useProfissionais } from '../hooks/useFirebase';
 
 // Componente da tela de perfil do usuário
 // Permite visualizar e editar informações pessoais
@@ -27,6 +27,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout, loading: authLoading } = useAuth();
   const { buscarPerfilUsuario, atualizarPerfilUsuario, excluirPerfilUsuario } = useUsuarios();
+  const { verificarSeEhProfissional, atualizarProfissional } = useProfissionais();
   
   // Estados dos campos do perfil
   const [nome, setNome] = useState('');
@@ -271,19 +272,46 @@ export default function ProfileScreen() {
 
     try {
       // Prepara os dados para atualização
-      const dadosAtualizacao = {
+      const cidadeTrimmed = cidade.trim();
+      const estadoTrimmed = estado.trim().toUpperCase();
+      
+      const dadosAtualizacao: any = {
         nome: nome.trim(),
         telefone: celular.trim(),
-        cidade: cidade.trim(),
-        estado: estado.trim().toUpperCase(),
-        fotoPerfil: imagem,
+        cidade: cidadeTrimmed || '',
+        estado: estadoTrimmed || '',
         atualizadoEm: new Date()
       };
+      
+      // Inclui fotoPerfil apenas se houver imagem
+      if (imagem) {
+        dadosAtualizacao.fotoPerfil = imagem;
+      }
+
+      // Debug: verificar dados antes de salvar
+      console.log('💾 Salvando perfil com dados:', dadosAtualizacao);
 
       // Atualiza o perfil no Firestore
       const resultado = await atualizarPerfilUsuario(user.uid, dadosAtualizacao);
       
+      // Debug: verificar resultado
+      console.log('📤 Resultado do salvamento:', resultado);
+      
       if (resultado.success) {
+        // Verifica se o usuário é um profissional e sincroniza o nome
+        try {
+          const profissionalCheck = await verificarSeEhProfissional(user.uid);
+          if (profissionalCheck.success && profissionalCheck.isProfessional && profissionalCheck.profissional) {
+            await atualizarProfissional(profissionalCheck.profissional.id, {
+              nome: nome.trim(),
+              atualizadoEm: new Date()
+            });
+          }
+        } catch (error) {
+          // Se falhar ao atualizar o profissional, não bloqueia o sucesso da atualização do perfil
+          console.warn('Erro ao sincronizar nome do profissional:', error);
+        }
+        
         Alert.alert('Sucesso', 'Perfil atualizado com sucesso!');
       } else {
         Alert.alert('Erro', resultado.error || 'Erro ao atualizar perfil');

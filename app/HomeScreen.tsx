@@ -19,6 +19,8 @@ import {
   View,
 } from 'react-native';
 import { useAuth, useProfissionais, useUsuarios, useSolicitacoes } from '../hooks/useFirebase';
+import { useFirebaseContext } from '../config/FirebaseProvider';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -26,6 +28,7 @@ const { height: screenHeight } = Dimensions.get('window');
 // Exibe profissionais populares, categorias e permite busca
 export default function HomeScreen() {
   const router = useRouter();
+  const { db } = useFirebaseContext();
   const { user, logout } = useAuth();
   const { profissionais, buscarProfissionais, loading: profissionaisLoading, verificarSeEhProfissional } = useProfissionais();
   const { buscarPerfilUsuario } = useUsuarios();
@@ -155,52 +158,89 @@ export default function HomeScreen() {
     verificarProfissional();
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Carrega solicitações pendentes quando o profissionalId for encontrado
+  // Listener em tempo real para solicitações pendentes quando o profissionalId for encontrado
   useEffect(() => {
-    if (!profissionalId) {
+    if (!profissionalId || !db) {
       setSolicitacoesPendentes([]);
       ultimoProfissionalIdRef.current = null;
       return;
     }
 
-    // Evita carregar múltiplas vezes para o mesmo profissionalId
-    if (ultimoProfissionalIdRef.current === profissionalId) {
-      return;
+    // Reseta o ref quando o profissionalId muda
+    if (ultimoProfissionalIdRef.current !== profissionalId) {
+      ultimoProfissionalIdRef.current = profissionalId;
     }
 
-    ultimoProfissionalIdRef.current = profissionalId;
+    setCarregandoSolicitacoes(true);
 
-    const carregarSolicitacoes = async () => {
-      setCarregandoSolicitacoes(true);
-      try {
-        const resultado = await buscarSolicitacoesProfissional(profissionalId);
-        if (resultado.success && resultado.data) {
-          // Formata as solicitações para o formato esperado
-          const solicitacoesFormatadas = resultado.data.map((solicitacao: any) => ({
-            id: solicitacao.id,
-            usuarioId: solicitacao.usuarioId,
-            profissionalId: solicitacao.profissionalId,
-            nomeUsuario: solicitacao.nomeUsuario || 'Usuário',
-            telefoneUsuario: solicitacao.telefoneUsuario || '',
-            emailUsuario: solicitacao.emailUsuario || '',
-            mensagem: solicitacao.mensagem || '',
-            status: solicitacao.status || 'pendente',
-            criadoEm: solicitacao.criadoEm?.toDate ? solicitacao.criadoEm.toDate() : new Date(solicitacao.criadoEm || Date.now())
-          }));
-          setSolicitacoesPendentes(solicitacoesFormatadas);
-        } else {
-          setSolicitacoesPendentes([]);
-        }
-      } catch (error) {
-        console.error('Erro ao carregar solicitações:', error);
-        setSolicitacoesPendentes([]);
-      } finally {
+    // Query sem orderBy para evitar necessidade de índice composto
+    // Ordenação será feita manualmente após buscar os dados
+    const q = query(
+      collection(db, 'solicitacoes'),
+      where('profissionalId', '==', profissionalId),
+      where('status', '==', 'pendente')
+    );
+
+    // Listener em tempo real
+    const unsubscribe = onSnapshot(
+      q,
+      (querySnapshot) => {
+        const dados = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+
+        // Ordena manualmente por data (mais recente primeiro)
+        dados.sort((a: any, b: any) => {
+          const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
+          const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+          return dataB.getTime() - dataA.getTime(); // Descendente (mais recente primeiro)
+        });
+
+        // Formata as solicitações para o formato esperado
+        const solicitacoesFormatadas = dados.map((solicitacao: any) => ({
+          id: solicitacao.id,
+          usuarioId: solicitacao.usuarioId,
+          profissionalId: solicitacao.profissionalId,
+          nomeUsuario: solicitacao.nomeUsuario || 'Usuário',
+          telefoneUsuario: solicitacao.telefoneUsuario || '',
+          emailUsuario: solicitacao.emailUsuario || '',
+          mensagem: solicitacao.mensagem || '',
+          status: solicitacao.status || 'pendente',
+          criadoEm: solicitacao.criadoEm?.toDate ? solicitacao.criadoEm.toDate() : new Date(solicitacao.criadoEm || Date.now())
+        }));
+
+        console.log('📬 Solicitações pendentes atualizadas:', solicitacoesFormatadas.length);
+        setSolicitacoesPendentes(solicitacoesFormatadas);
         setCarregandoSolicitacoes(false);
+      },
+      (error) => {
+        console.error('❌ Erro no listener de solicitações:', error);
+        setCarregandoSolicitacoes(false);
+        // Em caso de erro, tenta buscar uma vez usando a função antiga
+        buscarSolicitacoesProfissional(profissionalId).then(resultado => {
+          if (resultado.success && resultado.data) {
+            const solicitacoesFormatadas = resultado.data.map((solicitacao: any) => ({
+              id: solicitacao.id,
+              usuarioId: solicitacao.usuarioId,
+              profissionalId: solicitacao.profissionalId,
+              nomeUsuario: solicitacao.nomeUsuario || 'Usuário',
+              telefoneUsuario: solicitacao.telefoneUsuario || '',
+              emailUsuario: solicitacao.emailUsuario || '',
+              mensagem: solicitacao.mensagem || '',
+              status: solicitacao.status || 'pendente',
+              criadoEm: solicitacao.criadoEm?.toDate ? solicitacao.criadoEm.toDate() : new Date(solicitacao.criadoEm || Date.now())
+            }));
+            setSolicitacoesPendentes(solicitacoesFormatadas);
+          }
+        });
       }
-    };
+    );
 
-    carregarSolicitacoes();
-  }, [profissionalId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      unsubscribe();
+    };
+  }, [profissionalId, db]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Carrega profissionais e dados do usuário quando o componente montar ou usuário mudar
   useEffect(() => {

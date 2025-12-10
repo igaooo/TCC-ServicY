@@ -16,7 +16,7 @@ import {
     TouchableWithoutFeedback,
     View
 } from 'react-native';
-import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes } from '../hooks/useFirebase';
+import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes, useUsuarios } from '../hooks/useFirebase';
 
 // Define os possíveis status que um serviço pode ter
 type StatusServico = 'aprovado' | 'rejeitado' | 'pendente';
@@ -197,9 +197,10 @@ export default function HistoryScreen() {
   // Hook para navegação entre telas
   const router = useRouter();
   const { user } = useAuth();
-  const { buscarSolicitacoesUsuario } = useSolicitacoes();
-  const { profissionais } = useProfissionais();
-  const { criarAvaliacao } = useAvaliacoes();
+  const { buscarSolicitacoesUsuario, buscarSolicitacoesProfissional } = useSolicitacoes();
+  const { profissionais, verificarSeEhProfissional, buscarProfissionais } = useProfissionais();
+  const { criarAvaliacao, buscarAvaliacoesProfissional } = useAvaliacoes();
+  const { buscarPerfilUsuario } = useUsuarios();
   
   // Estado que controla qual aba está ativa: 'prestados' ou 'solicitados'
   const [abaAtiva, setAbaAtiva] = useState<'prestados' | 'solicitados'>('prestados');
@@ -223,6 +224,11 @@ export default function HistoryScreen() {
   const [mostrarModalCliente, setMostrarModalCliente] = useState(false);
   const [clienteSelecionado, setClienteSelecionado] = useState<PerfilCliente | null>(null);
   const [statusServicoModal, setStatusServicoModal] = useState<StatusServico | null>(null);
+  
+  // Estados para o modal de perfil do profissional
+  const [mostrarModalProfissional, setMostrarModalProfissional] = useState(false);
+  const [profissionalSelecionado, setProfissionalSelecionado] = useState<any>(null);
+  const [avaliacoesProfissional, setAvaliacoesProfissional] = useState<AvaliacaoCliente[]>([]);
 
   // Referência para animação de fade (opacidade) do header e conteúdo
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -269,18 +275,30 @@ export default function HistoryScreen() {
   // Carrega os serviços do Firebase
   useEffect(() => {
     const carregarServicos = async () => {
-      if (!user) return;
+      if (!user) {
+        setCarregando(false);
+        return;
+      }
       
       setCarregando(true);
+      console.log('🔄 Iniciando carregamento de serviços...');
       try {
-        // Busca solicitações do usuário (serviços solicitados)
-        const resultado = await buscarSolicitacoesUsuario(user.uid);
+        // 1. Garante que os profissionais estão carregados primeiro
+        console.log('📋 Carregando profissionais...');
+        const resultadoProfissionais = await buscarProfissionais();
+        const profissionaisLista = resultadoProfissionais.success && resultadoProfissionais.data ? resultadoProfissionais.data : profissionais;
+        console.log('✅ Profissionais carregados:', profissionaisLista.length);
         
-        if (resultado.success && resultado.data) {
+        // 2. Busca solicitações do usuário (serviços solicitados)
+        console.log('📥 Buscando serviços solicitados...');
+        const resultadoSolicitados = await buscarSolicitacoesUsuario(user.uid);
+        console.log('✅ Serviços solicitados encontrados:', resultadoSolicitados.success ? (resultadoSolicitados.data?.length || 0) : 0);
+        
+        if (resultadoSolicitados.success && resultadoSolicitados.data) {
           // Converte solicitações para o formato esperado
-          const servicosFormatados = resultado.data.map((solicitacao: any) => {
+          const servicosFormatados = resultadoSolicitados.data.map((solicitacao: any) => {
             // Busca dados do profissional
-            const profissional = profissionais.find((p: any) => p.id === solicitacao.profissionalId);
+            const profissional = profissionaisLista.find((p: any) => p.id === solicitacao.profissionalId);
             
             // Formata data
             let dataFormatada = '';
@@ -293,13 +311,12 @@ export default function HistoryScreen() {
               });
             }
             
-            // Só inclui telefone se a solicitação foi aceita ou concluída
             // Mapeia status do Firestore para o formato esperado
             let statusFormatado = solicitacao.status || 'pendente';
             if (statusFormatado === 'aceita' || statusFormatado === 'concluida') {
-              statusFormatado = 'aprovado'; // Normaliza para o formato usado na UI
+              statusFormatado = 'aprovado';
             } else if (statusFormatado === 'recusada') {
-              statusFormatado = 'rejeitado'; // Normaliza para o formato usado na UI
+              statusFormatado = 'rejeitado';
             }
             
             const statusAceito = solicitacao.status === 'aceita' || solicitacao.status === 'concluida';
@@ -311,7 +328,7 @@ export default function HistoryScreen() {
               especialidade: profissional?.categoria || profissional?.especialidade || '',
               data: dataFormatada,
               status: statusFormatado,
-              statusOriginal: solicitacao.status || 'pendente', // Mantém o status original do Firestore
+              statusOriginal: solicitacao.status || 'pendente',
               imagem: profissional?.imagem || null,
               solicitacaoId: solicitacao.id,
               profissionalId: solicitacao.profissionalId,
@@ -321,16 +338,88 @@ export default function HistoryScreen() {
           });
           
           setServicosSolicitados(servicosFormatados);
+        } else {
+          setServicosSolicitados([]);
+        }
+        
+        // 3. Verifica se o usuário é profissional e busca suas solicitações recebidas
+        console.log('👷 Verificando se é profissional...');
+        const resultadoProfissional = await verificarSeEhProfissional(user.uid);
+        console.log('✅ É profissional?', resultadoProfissional.isProfessional);
+        
+        if (resultadoProfissional.success && resultadoProfissional.isProfessional && resultadoProfissional.profissional) {
+          const profissionalId = resultadoProfissional.profissional.id;
+          console.log('📤 Buscando serviços prestados para profissional:', profissionalId);
+          
+          // Busca todas as solicitações do profissional (não apenas pendentes)
+          const resultadoPrestados = await buscarSolicitacoesProfissional(profissionalId, false);
+          console.log('✅ Serviços prestados encontrados:', resultadoPrestados.success ? (resultadoPrestados.data?.length || 0) : 0);
+          
+          if (resultadoPrestados.success && resultadoPrestados.data && resultadoPrestados.data.length > 0) {
+            // Para cada solicitação, busca os dados do usuário/cliente
+            const servicosPrestadosFormatados = await Promise.all(
+              resultadoPrestados.data.map(async (solicitacao: any) => {
+                // Busca dados do usuário/cliente
+                let dadosUsuario = null;
+                try {
+                  const perfilResult = await buscarPerfilUsuario(solicitacao.usuarioId);
+                  if (perfilResult.success && perfilResult.data) {
+                    dadosUsuario = perfilResult.data;
+                  }
+                } catch (error) {
+                  console.warn('Erro ao buscar perfil do usuário:', error);
+                }
+                
+                // Mapeia status do Firestore para o formato esperado
+                let statusFormatado = solicitacao.status || 'pendente';
+                if (statusFormatado === 'aceita' || statusFormatado === 'concluida') {
+                  statusFormatado = 'aprovado';
+                } else if (statusFormatado === 'recusada') {
+                  statusFormatado = 'rejeitado';
+                }
+                
+                return {
+                  id: solicitacao.id,
+                  nome: dadosUsuario?.nome || solicitacao.nomeUsuario || 'Cliente',
+                  avaliacoes: 0,
+                  rating: 0,
+                  status: statusFormatado,
+                  statusOriginal: solicitacao.status || 'pendente',
+                  imagem: dadosUsuario?.fotoPerfil || null,
+                  usuarioId: solicitacao.usuarioId,
+                  solicitacaoId: solicitacao.id,
+                  telefone: statusFormatado === 'aprovado' ? (dadosUsuario?.telefone || solicitacao.telefoneUsuario || '') : '',
+                  email: statusFormatado === 'aprovado' ? (dadosUsuario?.email || solicitacao.emailUsuario || '') : '',
+                  cidade: (dadosUsuario?.cidade && String(dadosUsuario.cidade).trim()) || '',
+                  estado: (dadosUsuario?.estado && String(dadosUsuario.estado).trim()) || '',
+                  mensagem: solicitacao.mensagem || '',
+                  // Guarda os dados do usuário completos para usar no modal
+                  dadosUsuarioCompletos: dadosUsuario
+                };
+              })
+            );
+            
+            setServicosPrestados(servicosPrestadosFormatados);
+          } else {
+            // Se não há solicitações, limpa a lista
+            setServicosPrestados([]);
+          }
+        } else {
+          // Se não é profissional, limpa os serviços prestados
+          setServicosPrestados([]);
         }
       } catch (error) {
-        console.error('Erro ao carregar serviços:', error);
+        console.error('❌ Erro ao carregar serviços:', error);
+        setServicosSolicitados([]);
+        setServicosPrestados([]);
       } finally {
+        console.log('✅ Carregamento finalizado');
         setCarregando(false);
       }
     };
     
     carregarServicos();
-  }, [user, buscarSolicitacoesUsuario, profissionais]);
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Separa os serviços prestados por status (aprovado, pendente, rejeitado)
   // Usa useMemo para evitar recalcular a cada render
@@ -480,13 +569,133 @@ export default function HistoryScreen() {
   };
 
   // Função que abre o modal de perfil do cliente
-  const abrirModalCliente = (servico: ServicoPrestado) => {
-    const cliente = perfisClientesMock[servico.id];
-    if (cliente) {
-      setClienteSelecionado(cliente);
-      setStatusServicoModal(servico.status);
-      setMostrarModalCliente(true);
+  const abrirModalCliente = async (servico: ServicoPrestado) => {
+    // Busca dados atualizados do cliente (tentativa)
+    const usuarioId = (servico as any).usuarioId;
+    let dadosUsuarioCompletos = null;
+    
+    if (usuarioId) {
+      try {
+        const perfilResult = await buscarPerfilUsuario(usuarioId);
+        if (perfilResult.success && perfilResult.data) {
+          dadosUsuarioCompletos = perfilResult.data;
+        } else {
+          console.log('⚠️ Perfil não encontrado ou erro:', perfilResult.error);
+        }
+      } catch (error) {
+        console.warn('Erro ao buscar perfil do usuário no modal:', error);
+      }
     }
+    
+    // Usa dados do serviço (que já foram carregados com cidade/estado)
+    const servicoData = servico as any;
+    
+    // Tenta usar dados do usuário completo que já vêm no serviço
+    const dadosUsuarioServico = servicoData.dadosUsuarioCompletos || null;
+    
+    // Cria objeto de cliente a partir dos dados do serviço e do perfil buscado
+    const cliente: PerfilCliente = {
+      id: servicoData.solicitacaoId || servico.id,
+      nome: dadosUsuarioCompletos?.nome || dadosUsuarioServico?.nome || servico.nome,
+      telefone: (servico.status === 'aprovado' && (dadosUsuarioCompletos?.telefone || dadosUsuarioServico?.telefone)) 
+        ? (dadosUsuarioCompletos?.telefone || dadosUsuarioServico?.telefone) 
+        : (servicoData.telefone || ''),
+      email: servicoData.email || '',
+      // Prioriza: dados buscados agora > dados do serviço > dados do objeto serviço direto
+      cidade: (dadosUsuarioCompletos?.cidade && String(dadosUsuarioCompletos.cidade).trim()) 
+        || (dadosUsuarioServico?.cidade && String(dadosUsuarioServico.cidade).trim())
+        || (servicoData.cidade && String(servicoData.cidade).trim()) 
+        || '',
+      estado: (dadosUsuarioCompletos?.estado && String(dadosUsuarioCompletos.estado).trim()) 
+        || (dadosUsuarioServico?.estado && String(dadosUsuarioServico.estado).trim())
+        || (servicoData.estado && String(servicoData.estado).trim()) 
+        || '',
+      imagem: dadosUsuarioCompletos?.fotoPerfil || dadosUsuarioServico?.fotoPerfil || servico.imagem || require('../assets/perfil.jpg'),
+      avaliacoes: []
+    };
+    
+    // Debug: verificar dados
+    console.log('🔍 Dados do cliente no modal:', {
+      'servico completo': servicoData,
+      nome: cliente.nome,
+      telefone: cliente.telefone,
+      cidade: cliente.cidade,
+      estado: cliente.estado,
+      'cidade do serviço': servicoData.cidade,
+      'estado do serviço': servicoData.estado,
+      'usuarioId': usuarioId,
+      dadosUsuarioCompletos: dadosUsuarioCompletos ? {
+        cidade: dadosUsuarioCompletos.cidade,
+        estado: dadosUsuarioCompletos.estado
+      } : null
+    });
+    
+    // Busca se o cliente é um profissional para buscar suas avaliações
+    if (usuarioId) {
+      try {
+        // Verifica se é profissional
+        const resultadoProfissional = await verificarSeEhProfissional(usuarioId);
+        
+        if (resultadoProfissional.success && resultadoProfissional.isProfessional && resultadoProfissional.profissional) {
+          const profissionalId = resultadoProfissional.profissional.id;
+          
+          // Busca as avaliações do profissional
+          const resultadoAvaliacoes = await buscarAvaliacoesProfissional(profissionalId);
+          
+          if (resultadoAvaliacoes.success && resultadoAvaliacoes.data) {
+            // Calcula as médias das avaliações por categoria
+            const categorias: { [key: string]: { soma: number; quantidade: number } } = {
+              'Qualidade do serviço': { soma: 0, quantidade: 0 },
+              'Preço': { soma: 0, quantidade: 0 },
+              'Pontualidade': { soma: 0, quantidade: 0 },
+              'Trato Pessoal': { soma: 0, quantidade: 0 }
+            };
+            
+            // Processa todas as avaliações
+            resultadoAvaliacoes.data.forEach((avaliacao: any) => {
+              if (avaliacao.categorias) {
+                if (typeof avaliacao.categorias.qualidade === 'number') {
+                  categorias['Qualidade do serviço'].soma += avaliacao.categorias.qualidade;
+                  categorias['Qualidade do serviço'].quantidade += 1;
+                }
+                if (typeof avaliacao.categorias.preco === 'number') {
+                  categorias['Preço'].soma += avaliacao.categorias.preco;
+                  categorias['Preço'].quantidade += 1;
+                }
+                if (typeof avaliacao.categorias.pontualidade === 'number') {
+                  categorias['Pontualidade'].soma += avaliacao.categorias.pontualidade;
+                  categorias['Pontualidade'].quantidade += 1;
+                }
+                if (typeof avaliacao.categorias.tratoPessoal === 'number') {
+                  categorias['Trato Pessoal'].soma += avaliacao.categorias.tratoPessoal;
+                  categorias['Trato Pessoal'].quantidade += 1;
+                }
+              }
+            });
+            
+            // Converte para o formato esperado
+            const avaliacoesFormatadas: AvaliacaoCliente[] = [];
+            Object.keys(categorias).forEach(categoria => {
+              const dados = categorias[categoria];
+              if (dados.quantidade > 0) {
+                avaliacoesFormatadas.push({
+                  categoria,
+                  nota: Math.round((dados.soma / dados.quantidade) * 10) / 10 // Arredonda para 1 casa decimal
+                });
+              }
+            });
+            
+            cliente.avaliacoes = avaliacoesFormatadas;
+          }
+        }
+      } catch (error) {
+        console.warn('Erro ao buscar avaliações do cliente:', error);
+      }
+    }
+    
+    setClienteSelecionado(cliente);
+    setStatusServicoModal(servico.status);
+    setMostrarModalCliente(true);
   };
 
   // Função que fecha o modal de perfil do cliente
@@ -494,6 +703,91 @@ export default function HistoryScreen() {
     setMostrarModalCliente(false);
     setClienteSelecionado(null);
     setStatusServicoModal(null);
+  };
+
+  // Função que abre o modal de perfil do profissional
+  const abrirModalProfissional = async (servico: ServicoSolicitado) => {
+    const profissionalId = (servico as any).profissionalId;
+    if (!profissionalId) {
+      Alert.alert('Erro', 'ID do profissional não encontrado');
+      return;
+    }
+
+    try {
+      // Busca dados do profissional
+      const profissionalEncontrado = profissionais.find((p: any) => p.id === profissionalId);
+      
+      if (!profissionalEncontrado) {
+        Alert.alert('Erro', 'Profissional não encontrado');
+        return;
+      }
+
+      // Busca as avaliações do profissional
+      const resultadoAvaliacoes = await buscarAvaliacoesProfissional(profissionalId);
+      
+      let avaliacoesFormatadas: AvaliacaoCliente[] = [];
+      if (resultadoAvaliacoes.success && resultadoAvaliacoes.data && resultadoAvaliacoes.data.length > 0) {
+        // Calcula as médias das avaliações por categoria
+        const categorias: { [key: string]: { soma: number; quantidade: number } } = {
+          'Qualidade do serviço': { soma: 0, quantidade: 0 },
+          'Preço': { soma: 0, quantidade: 0 },
+          'Pontualidade': { soma: 0, quantidade: 0 },
+          'Trato Pessoal': { soma: 0, quantidade: 0 }
+        };
+        
+        // Processa todas as avaliações
+        resultadoAvaliacoes.data.forEach((avaliacao: any) => {
+          if (avaliacao.categorias) {
+            if (typeof avaliacao.categorias.qualidade === 'number') {
+              categorias['Qualidade do serviço'].soma += avaliacao.categorias.qualidade;
+              categorias['Qualidade do serviço'].quantidade += 1;
+            }
+            if (typeof avaliacao.categorias.preco === 'number') {
+              categorias['Preço'].soma += avaliacao.categorias.preco;
+              categorias['Preço'].quantidade += 1;
+            }
+            if (typeof avaliacao.categorias.pontualidade === 'number') {
+              categorias['Pontualidade'].soma += avaliacao.categorias.pontualidade;
+              categorias['Pontualidade'].quantidade += 1;
+            }
+            if (typeof avaliacao.categorias.tratoPessoal === 'number') {
+              categorias['Trato Pessoal'].soma += avaliacao.categorias.tratoPessoal;
+              categorias['Trato Pessoal'].quantidade += 1;
+            }
+          }
+        });
+        
+        // Converte para o formato esperado
+        Object.keys(categorias).forEach(categoria => {
+          const dados = categorias[categoria];
+          if (dados.quantidade > 0) {
+            avaliacoesFormatadas.push({
+              categoria,
+              nota: Math.round((dados.soma / dados.quantidade) * 10) / 10
+            });
+          }
+        });
+      }
+
+      setProfissionalSelecionado({
+        ...profissionalEncontrado,
+        imagem: profissionalEncontrado.imagem || servico.imagem,
+        telefone: servico.telefone || profissionalEncontrado.telefone || '',
+        email: (servico as any).email || profissionalEncontrado.email || ''
+      });
+      setAvaliacoesProfissional(avaliacoesFormatadas);
+      setMostrarModalProfissional(true);
+    } catch (error) {
+      console.warn('Erro ao buscar dados do profissional:', error);
+      Alert.alert('Erro', 'Erro ao carregar dados do profissional');
+    }
+  };
+
+  // Função que fecha o modal de perfil do profissional
+  const fecharModalProfissional = () => {
+    setMostrarModalProfissional(false);
+    setProfissionalSelecionado(null);
+    setAvaliacoesProfissional([]);
   };
 
   // Função que retorna os estilos do badge baseado no status
@@ -562,8 +856,18 @@ export default function HistoryScreen() {
           },
         ]}
       >
-        {/* Imagem do perfil do profissional */}
-        <Image source={servico.imagem} style={styles.profileImage} />
+        {/* Imagem do perfil do cliente */}
+        {servico.imagem ? (
+          typeof servico.imagem === 'string' ? (
+            <Image source={{ uri: servico.imagem }} style={styles.profileImage} />
+          ) : (
+            <Image source={servico.imagem} style={styles.profileImage} />
+          )
+        ) : (
+          <View style={[styles.profileImage, { backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' }]}>
+            <Ionicons name="person" size={30} color="#ccc" />
+          </View>
+        )}
         
         <View style={styles.cardContent}>
           {/* Seção com informações do profissional */}
@@ -579,8 +883,8 @@ export default function HistoryScreen() {
           
           {/* Container com botões: botão de avaliar e botão de detalhes */}
           <View style={styles.buttonsContainer}>
-            {/* Botão para avaliar o serviço - não aparece para serviços rejeitados */}
-            {servico.status !== 'rejeitado' && (
+            {/* Botão para avaliar o serviço - não aparece para serviços rejeitados ou pendentes */}
+            {servico.status !== 'rejeitado' && servico.status !== 'pendente' && (
               <TouchableOpacity 
                 style={styles.avaliarButton}
                 onPress={() => abrirModalAvaliacao(servico)}
@@ -675,21 +979,28 @@ export default function HistoryScreen() {
           )}
         </View>
 
-        {/* Container com botões: botão de avaliar - não aparece para serviços rejeitados */}
-        {servico.status !== 'rejeitado' && servico.status !== 'recusada' && (
-          <View style={styles.solicitadoButtonsContainer}>
-            {/* Botão para avaliar o serviço - só aparece se foi aceito */}
-            {(servico.status === 'aceita' || servico.status === 'concluida' || servico.status === 'aprovado') && (
-              <TouchableOpacity 
-                style={styles.avaliarButton}
-                onPress={() => abrirModalAvaliacao(servico)}
-              >
-                <Ionicons name="star" size={16} color="#fff" />
-                <Text style={styles.avaliarButtonText}>Avaliar</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+        {/* Container com botões: botão de avaliar e botão de detalhes */}
+        <View style={styles.solicitadoButtonsContainer}>
+          {/* Botão para avaliar o serviço - só aparece se foi aceito */}
+          {servico.status !== 'rejeitado' && servico.status !== 'recusada' && (servico.status === 'aceita' || servico.status === 'concluida' || servico.status === 'aprovado') && (
+            <TouchableOpacity 
+              style={styles.avaliarButton}
+              onPress={() => abrirModalAvaliacao(servico)}
+            >
+              <Ionicons name="star" size={16} color="#fff" />
+              <Text style={styles.avaliarButtonText}>Avaliar</Text>
+            </TouchableOpacity>
+          )}
+          
+          {/* Botão para ver detalhes do profissional */}
+          <TouchableOpacity 
+            style={styles.secondaryButton}
+            onPress={() => abrirModalProfissional(servico)}
+          >
+            <Ionicons name="information-circle-outline" size={18} color="#D97904" />
+            <Text style={styles.secondaryButtonText}>Detalhes</Text>
+          </TouchableOpacity>
+        </View>
       </Animated.View>
     );
   };
@@ -774,30 +1085,45 @@ export default function HistoryScreen() {
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
           >
-            {/* Itera sobre os status (aprovado, rejeitado) - pendente removido */}
-            {(['aprovado', 'rejeitado'] as StatusServico[]).map((status) => {
-              const lista = separarServicosPrestados[status];
-              // Se não houver serviços com este status, não renderiza nada
-              if (!lista.length) {
-                return null;
-              }
+            {carregando ? (
+              <View style={styles.emptyContainer}>
+                <ActivityIndicator size="large" color="#D97904" />
+                <Text style={styles.emptyTitle}>Carregando serviços...</Text>
+              </View>
+            ) : servicosPrestados.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="briefcase-outline" size={42} color="#ccc" />
+                <Text style={styles.emptyTitle}>Nenhum serviço prestado ainda</Text>
+                <Text style={styles.emptySubtitle}>
+                  Quando você receber solicitações de clientes, elas aparecerão aqui.
+                </Text>
+              </View>
+            ) : (
+              // Itera sobre os status (aprovado, pendente, rejeitado)
+              (['aprovado', 'pendente', 'rejeitado'] as StatusServico[]).map((status) => {
+                const lista = separarServicosPrestados[status];
+                // Se não houver serviços com este status, não renderiza nada
+                if (!lista.length) {
+                  return null;
+                }
 
-              return (
-                <View key={status} style={styles.statusSection}>
-                  {/* Título da seção baseado no status com ícone */}
-                  <View style={styles.statusTitleContainer}>
-                    {getStatusIcon(status)}
-                    <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
-                  </View>
-                  {/* Renderiza cada card de serviço prestado */}
-                  {lista.map((servico) => (
-                    <View key={servico.id} style={styles.cardWrapper}>
-                      {renderServicoPrestado(servico)}
+                return (
+                  <View key={status} style={styles.statusSection}>
+                    {/* Título da seção baseado no status com ícone */}
+                    <View style={styles.statusTitleContainer}>
+                      {getStatusIcon(status)}
+                      <Text style={styles.statusTitle}>{getTituloStatus(status)}</Text>
                     </View>
-                  ))}
-                </View>
-              );
-            })}
+                    {/* Renderiza cada card de serviço prestado */}
+                    {lista.map((servico) => (
+                      <View key={servico.id} style={styles.cardWrapper}>
+                        {renderServicoPrestado(servico)}
+                      </View>
+                    ))}
+                  </View>
+                );
+              })
+            )}
           </ScrollView>
         ) : (
           // Se a aba ativa for "solicitados", renderiza serviços solicitados
@@ -972,60 +1298,222 @@ export default function HistoryScreen() {
                   <>
                     {/* Informações do Cliente */}
                     <View style={styles.clienteInfoCard}>
-                      <Image 
-                        source={clienteSelecionado.imagem} 
-                        style={styles.clienteImage} 
-                      />
+                      {clienteSelecionado.imagem ? (
+                        typeof clienteSelecionado.imagem === 'string' ? (
+                          <Image 
+                            source={{ uri: clienteSelecionado.imagem }} 
+                            style={styles.clienteImage} 
+                          />
+                        ) : (
+                          <Image 
+                            source={clienteSelecionado.imagem} 
+                            style={styles.clienteImage} 
+                          />
+                        )
+                      ) : (
+                        <View style={[styles.clienteImage, { backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' }]}>
+                          <Ionicons name="person" size={40} color="#ccc" />
+                        </View>
+                      )}
                       <Text style={styles.clienteNome}>{clienteSelecionado.nome}</Text>
                       {/* Informações confidenciais só para serviços aprovados */}
                       {statusServicoModal === 'aprovado' && (
                         <View style={styles.clienteDetails}>
-                          <View style={styles.clienteDetailItem}>
-                            <Ionicons name="call" size={16} color="#666" />
-                            <Text style={styles.clienteDetailText}>{clienteSelecionado.telefone}</Text>
-                          </View>
-                          <View style={styles.clienteDetailItem}>
-                            <Ionicons name="mail" size={16} color="#666" />
-                            <Text style={styles.clienteDetailText}>{clienteSelecionado.email}</Text>
-                          </View>
-                          <View style={styles.clienteDetailItem}>
-                            <Ionicons name="location" size={16} color="#666" />
-                            <Text style={styles.clienteDetailText}>
-                              {clienteSelecionado.cidade}, {clienteSelecionado.estado}
-                            </Text>
-                          </View>
+                          {clienteSelecionado.telefone && clienteSelecionado.telefone.trim() && (
+                            <View style={styles.clienteDetailItem}>
+                              <Ionicons name="call" size={16} color="#666" />
+                              <Text style={styles.clienteDetailText}>{clienteSelecionado.telefone}</Text>
+                            </View>
+                          )}
+                          {((clienteSelecionado.cidade && clienteSelecionado.cidade.trim()) || (clienteSelecionado.estado && clienteSelecionado.estado.trim())) && (
+                            <View style={styles.clienteDetailItem}>
+                              <Ionicons name="location" size={16} color="#666" />
+                              <Text style={styles.clienteDetailText}>
+                                {(() => {
+                                  const cidade = clienteSelecionado.cidade?.trim() || '';
+                                  const estado = clienteSelecionado.estado?.trim() || '';
+                                  if (cidade && estado) {
+                                    return `${cidade}, ${estado}`;
+                                  } else if (cidade) {
+                                    return cidade;
+                                  } else if (estado) {
+                                    return estado;
+                                  }
+                                  return '';
+                                })()}
+                              </Text>
+                            </View>
+                          )}
                         </View>
                       )}
                     </View>
 
-                    {/* Avaliações do Cliente */}
-                    <View style={styles.avaliacoesSection}>
-                      <Text style={styles.avaliacoesSectionTitle}>Avaliações Recebidas</Text>
-                      {clienteSelecionado.avaliacoes.map((avaliacao, index) => (
-                        <View key={index} style={styles.avaliacaoItem}>
-                          <Text style={styles.avaliacaoCategoria}>{avaliacao.categoria}</Text>
-                          <View style={styles.estrelasContainerAvaliacao}>
-                            {Array.from({ length: 5 }).map((_, i) => (
-                              <Ionicons
-                                key={i}
-                                name={i < avaliacao.nota ? 'star' : 'star-outline'}
-                                size={20}
-                                color={i < avaliacao.nota ? '#FFD700' : '#ddd'}
-                              />
-                            ))}
+                    {/* Avaliações do Cliente - sempre exibir se houver */}
+                    {clienteSelecionado.avaliacoes && clienteSelecionado.avaliacoes.length > 0 && (
+                      <View style={styles.avaliacoesSection}>
+                        <Text style={styles.avaliacoesSectionTitle}>Avaliações</Text>
+                        {clienteSelecionado.avaliacoes.map((avaliacao, index) => (
+                          <View key={index} style={styles.avaliacaoItem}>
+                            <Text style={styles.avaliacaoCategoria}>{avaliacao.categoria}</Text>
+                            <View style={styles.estrelasContainerAvaliacao}>
+                              {Array.from({ length: 5 }).map((_, i) => (
+                                <Ionicons
+                                  key={i}
+                                  name={i < Math.round(avaliacao.nota) ? 'star' : 'star-outline'}
+                                  size={20}
+                                  color={i < Math.round(avaliacao.nota) ? '#FFD700' : '#ddd'}
+                                />
+                              ))}
+                            </View>
                           </View>
-                        </View>
-                      ))}
-                    </View>
+                        ))}
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      style={[styles.modalButton, styles.modalButtonConfirm]}
+                      onPress={fecharModalCliente}
+                    >
+                      <Text style={styles.modalButtonConfirmText}>Fechar</Text>
+                    </TouchableOpacity>
                   </>
                 )}
+              </ScrollView>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
-                <TouchableOpacity
-                  style={[styles.modalButton, styles.modalButtonConfirm]}
-                  onPress={fecharModalCliente}
+      {/* Modal de Perfil do Profissional */}
+      <Modal
+        visible={mostrarModalProfissional}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={fecharModalProfissional}
+      >
+        <View style={styles.modalOverlay} pointerEvents="box-none">
+          <TouchableWithoutFeedback onPress={fecharModalProfissional}>
+            <View style={styles.modalOverlayTouchable} />
+          </TouchableWithoutFeedback>
+          <View style={styles.modalContentCliente} pointerEvents="box-none">
+            <View style={styles.modalContentClienteInner}>
+              <ScrollView 
+                  contentContainerStyle={styles.modalContentClienteScroll}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled={true}
+                  bounces={false}
+                  onStartShouldSetResponder={() => true}
+                  onMoveShouldSetResponder={() => true}
+                  onStartShouldSetResponderCapture={() => true}
+                  onMoveShouldSetResponderCapture={() => true}
                 >
-                  <Text style={styles.modalButtonConfirmText}>Fechar</Text>
-                </TouchableOpacity>
+                  <View style={styles.modalHeader}>
+                    <View style={styles.modalHeaderLeft}>
+                      <Ionicons name="person" size={32} color="#D97904" />
+                      <Text style={styles.modalTitle}>Perfil do Profissional</Text>
+                    </View>
+                    <TouchableOpacity 
+                      onPress={fecharModalProfissional}
+                      style={styles.closeButton}
+                    >
+                      <Ionicons name="close" size={24} color="#666" />
+                    </TouchableOpacity>
+                  </View>
+
+                  {profissionalSelecionado && (
+                    <>
+                      {/* Informações do Profissional */}
+                      <View style={styles.clienteInfoCard}>
+                        {profissionalSelecionado.imagem ? (
+                          typeof profissionalSelecionado.imagem === 'string' ? (
+                            <Image 
+                              source={{ uri: profissionalSelecionado.imagem }} 
+                              style={styles.clienteImage} 
+                            />
+                          ) : (
+                            <Image 
+                              source={profissionalSelecionado.imagem} 
+                              style={styles.clienteImage} 
+                            />
+                          )
+                        ) : (
+                          <View style={[styles.clienteImage, { backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' }]}>
+                            <Ionicons name="person" size={40} color="#ccc" />
+                          </View>
+                        )}
+                        <Text style={styles.clienteNome}>{profissionalSelecionado.nome}</Text>
+                        {profissionalSelecionado.categoria && (
+                          <Text style={styles.clienteEspecialidade}>{profissionalSelecionado.categoria}</Text>
+                        )}
+                        
+                        {/* Informações de contato (só se a solicitação foi aceita) */}
+                        {profissionalSelecionado.telefone && (
+                          <View style={styles.clienteDetails}>
+                            <View style={styles.clienteDetailItem}>
+                              <Ionicons name="call" size={16} color="#666" />
+                              <Text style={styles.clienteDetailText}>{profissionalSelecionado.telefone}</Text>
+                            </View>
+                          </View>
+                        )}
+                        
+                        {profissionalSelecionado.email && (
+                          <View style={styles.clienteDetails}>
+                            <View style={styles.clienteDetailItem}>
+                              <Ionicons name="mail" size={16} color="#666" />
+                              <Text style={styles.clienteDetailText}>{profissionalSelecionado.email}</Text>
+                            </View>
+                          </View>
+                        )}
+                        
+                        {(profissionalSelecionado.cidade || profissionalSelecionado.estado) && (
+                          <View style={styles.clienteDetails}>
+                            <View style={styles.clienteDetailItem}>
+                              <Ionicons name="location" size={16} color="#666" />
+                              <Text style={styles.clienteDetailText}>
+                                {profissionalSelecionado.cidade && profissionalSelecionado.estado 
+                                  ? `${profissionalSelecionado.cidade}, ${profissionalSelecionado.estado}`
+                                  : profissionalSelecionado.cidade || profissionalSelecionado.estado}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Avaliações do Profissional */}
+                      {avaliacoesProfissional && avaliacoesProfissional.length > 0 ? (
+                        <View style={styles.avaliacoesSection}>
+                          <Text style={styles.avaliacoesSectionTitle}>Avaliações</Text>
+                          {avaliacoesProfissional.map((avaliacao, index) => (
+                            <View key={index} style={styles.avaliacaoItem}>
+                              <Text style={styles.avaliacaoCategoria}>{avaliacao.categoria}</Text>
+                              <View style={styles.estrelasContainerAvaliacao}>
+                                {Array.from({ length: 5 }).map((_, i) => (
+                                  <Ionicons
+                                    key={i}
+                                    name={i < Math.round(avaliacao.nota) ? 'star' : 'star-outline'}
+                                    size={20}
+                                    color={i < Math.round(avaliacao.nota) ? '#FFD700' : '#ddd'}
+                                  />
+                                ))}
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      ) : (
+                        <View style={styles.avaliacoesSection}>
+                          <Text style={styles.avaliacoesSectionTitle}>Avaliações</Text>
+                          <Text style={styles.noRatingText}>Este profissional ainda não possui avaliações.</Text>
+                        </View>
+                      )}
+
+                      <TouchableOpacity
+                        style={[styles.modalButton, styles.modalButtonConfirm]}
+                        onPress={fecharModalProfissional}
+                      >
+                        <Text style={styles.modalButtonConfirmText}>Fechar</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
               </ScrollView>
             </View>
           </View>
@@ -1386,6 +1874,22 @@ const styles = StyleSheet.create({
   // Container de botões para serviços solicitados
   solicitadoButtonsContainer: {
     alignItems: 'flex-end',
+    gap: 8,
+  },
+  // Estilo para especialidade/categoria do profissional no modal
+  clienteEspecialidade: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  // Texto para quando não há avaliações
+  noRatingText: {
+    fontSize: 14,
+    color: '#999',
+    fontStyle: 'italic',
+    textAlign: 'center',
+    marginTop: 8,
   },
   // Overlay do modal: fundo escuro semi-transparente
   modalOverlay: {
@@ -1536,6 +2040,7 @@ const styles = StyleSheet.create({
     shadowRadius: 3.84,
     elevation: 5,
     maxHeight: '85%',
+    opacity: 1,
   },
   modalContentClienteScroll: {
     padding: 24,

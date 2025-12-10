@@ -17,7 +17,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useAuth, useSolicitacoes, useUsuarios } from '../hooks/useFirebase';
+import { useAuth, useSolicitacoes, useUsuarios, useAvaliacoes } from '../hooks/useFirebase';
 
 // Componente da tela de solicitação de contato
 // Permite que o usuário envie uma mensagem solicitando contato com um profissional
@@ -27,10 +27,20 @@ export default function RequestContactScreen() {
   const { user } = useAuth();
   const { criarSolicitacao } = useSolicitacoes();
   const { buscarPerfilUsuario } = useUsuarios();
+  const { buscarAvaliacoesProfissional } = useAvaliacoes();
   
   // Estado da mensagem que será enviada ao profissional
   const [mensagem, setMensagem] = useState('');
   const [enviando, setEnviando] = useState(false);
+  
+  // Estado para armazenar as avaliações do profissional
+  const [avaliacoesPorCategoria, setAvaliacoesPorCategoria] = useState<{
+    'Qualidade do serviço': number;
+    'Preço': number;
+    'Pontualidade': number;
+    'Trato Pessoal': number;
+  } | null>(null);
+  const [carregandoAvaliacoes, setCarregandoAvaliacoes] = useState(true);
 
   // Mapeamento de imagens mockadas por ID do profissional
   const imagensMockadas: { [key: string]: any } = {
@@ -87,6 +97,106 @@ export default function RequestContactScreen() {
     ]).start();
   }, [fadeAnim, slideAnim, cardScaleAnim]);
 
+  // Busca as avaliações do profissional quando o componente carrega
+  useEffect(() => {
+    const carregarAvaliacoes = async () => {
+      const profissionalId = profissional.id;
+      if (!profissionalId) {
+        setCarregandoAvaliacoes(false);
+        return;
+      }
+
+      try {
+        const resultado = await buscarAvaliacoesProfissional(profissionalId);
+        
+        if (resultado.success && resultado.data && resultado.data.length > 0) {
+          // Calcula as médias das avaliações por categoria
+          const categorias: { [key: string]: { soma: number; quantidade: number } } = {
+            'Qualidade do serviço': { soma: 0, quantidade: 0 },
+            'Preço': { soma: 0, quantidade: 0 },
+            'Pontualidade': { soma: 0, quantidade: 0 },
+            'Trato Pessoal': { soma: 0, quantidade: 0 }
+          };
+          
+          // Processa todas as avaliações
+          resultado.data.forEach((avaliacao: any) => {
+            if (avaliacao.categorias) {
+              if (typeof avaliacao.categorias.qualidade === 'number') {
+                categorias['Qualidade do serviço'].soma += avaliacao.categorias.qualidade;
+                categorias['Qualidade do serviço'].quantidade += 1;
+              }
+              if (typeof avaliacao.categorias.preco === 'number') {
+                categorias['Preço'].soma += avaliacao.categorias.preco;
+                categorias['Preço'].quantidade += 1;
+              }
+              if (typeof avaliacao.categorias.pontualidade === 'number') {
+                categorias['Pontualidade'].soma += avaliacao.categorias.pontualidade;
+                categorias['Pontualidade'].quantidade += 1;
+              }
+              if (typeof avaliacao.categorias.tratoPessoal === 'number') {
+                categorias['Trato Pessoal'].soma += avaliacao.categorias.tratoPessoal;
+                categorias['Trato Pessoal'].quantidade += 1;
+              }
+            }
+          });
+          
+          // Calcula as médias
+          const medias: any = {};
+          Object.keys(categorias).forEach(categoria => {
+            const dados = categorias[categoria];
+            if (dados.quantidade > 0) {
+              medias[categoria] = dados.soma / dados.quantidade;
+            } else {
+              medias[categoria] = 0; // Sem avaliações
+            }
+          });
+          
+          setAvaliacoesPorCategoria(medias);
+        } else {
+          // Sem avaliações
+          setAvaliacoesPorCategoria({
+            'Qualidade do serviço': 0,
+            'Preço': 0,
+            'Pontualidade': 0,
+            'Trato Pessoal': 0
+          });
+        }
+      } catch (error) {
+        console.warn('Erro ao buscar avaliações:', error);
+        setAvaliacoesPorCategoria({
+          'Qualidade do serviço': 0,
+          'Preço': 0,
+          'Pontualidade': 0,
+          'Trato Pessoal': 0
+        });
+      } finally {
+        setCarregandoAvaliacoes(false);
+      }
+    };
+
+    carregarAvaliacoes();
+  }, [profissional.id, buscarAvaliacoesProfissional]);
+
+  // Função auxiliar para renderizar estrelas
+  const renderizarEstrelas = (nota: number) => {
+    const estrelasCheias = Math.floor(nota);
+    const temMeiaEstrela = nota % 1 >= 0.5;
+    
+    return (
+      <View style={styles.starsContainer}>
+        {Array.from({ length: 5 }).map((_, i) => {
+          if (i < estrelasCheias) {
+            return <Ionicons key={i} name="star" size={16} color="#FFD700" />;
+          } else if (i === estrelasCheias && temMeiaEstrela) {
+            return <Ionicons key={i} name="star-half" size={16} color="#FFD700" />;
+          } else {
+            return <Ionicons key={i} name="star-outline" size={16} color="#ddd" />;
+          }
+        })}
+      </View>
+    );
+  };
+
   // Função que envia a solicitação de contato para o profissional
   const enviarSolicitacao = async () => {
     // Validação: verifica se o usuário está logado
@@ -118,26 +228,30 @@ export default function RequestContactScreen() {
     setEnviando(true);
     
     try {
-      // Busca o telefone do perfil do usuário
+      // Busca o telefone e nome do perfil do usuário
       let telefoneUsuario = '';
+      let nomeUsuario = user.displayName || 'Usuário';
       try {
         const perfilResult = await buscarPerfilUsuario(user.uid);
         if (perfilResult.success && perfilResult.data) {
           telefoneUsuario = perfilResult.data.telefone || '';
+          nomeUsuario = perfilResult.data.nome || user.displayName || 'Usuário';
         }
       } catch (error) {
-        console.log('Não foi possível buscar telefone do perfil');
+        console.log('Não foi possível buscar dados do perfil');
       }
 
       // Prepara os dados da solicitação
       const dadosSolicitacao = {
         usuarioId: user.uid,
         profissionalId: profissional.id,
-        nomeUsuario: user.displayName || 'Usuário',
+        nomeUsuario: nomeUsuario,
         telefoneUsuario: telefoneUsuario,
         emailUsuario: user.email || '',
         mensagem: mensagem.trim()
       };
+
+      console.log('📤 Enviando solicitação:', dadosSolicitacao);
 
       // Cria a solicitação no Firebase
       const resultado = await criarSolicitacao(dadosSolicitacao);
@@ -227,22 +341,45 @@ export default function RequestContactScreen() {
           <View style={styles.ratingsSection}>
             <Text style={styles.sectionTitle}>Avaliações</Text>
             <View style={styles.ratingsCard}>
-              <View style={styles.ratingRow}>
-                <Text style={styles.ratingLabel}>Qualidade do serviço</Text>
-                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
-              </View>
-              <View style={styles.ratingRow}>
-                <Text style={styles.ratingLabel}>Preço</Text>
-                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
-              </View>
-              <View style={styles.ratingRow}>
-                <Text style={styles.ratingLabel}>Pontualidade</Text>
-                <Text style={styles.stars}>⭐⭐⭐⭐⭐</Text>
-              </View>
-              <View style={styles.ratingRow}>
-                <Text style={styles.ratingLabel}>Trato Pessoal</Text>
-                <Text style={styles.stars}>⭐⭐⭐⭐</Text>
-              </View>
+              {carregandoAvaliacoes ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="small" color="#D97904" />
+                  <Text style={styles.loadingText}>Carregando avaliações...</Text>
+                </View>
+              ) : avaliacoesPorCategoria ? (
+                <>
+                  <View style={styles.ratingRow}>
+                    <Text style={styles.ratingLabel}>Qualidade do serviço</Text>
+                    {avaliacoesPorCategoria['Qualidade do serviço'] > 0 
+                      ? renderizarEstrelas(avaliacoesPorCategoria['Qualidade do serviço'])
+                      : <Text style={styles.noRatingText}>Sem avaliações</Text>
+                    }
+                  </View>
+                  <View style={styles.ratingRow}>
+                    <Text style={styles.ratingLabel}>Preço</Text>
+                    {avaliacoesPorCategoria['Preço'] > 0 
+                      ? renderizarEstrelas(avaliacoesPorCategoria['Preço'])
+                      : <Text style={styles.noRatingText}>Sem avaliações</Text>
+                    }
+                  </View>
+                  <View style={styles.ratingRow}>
+                    <Text style={styles.ratingLabel}>Pontualidade</Text>
+                    {avaliacoesPorCategoria['Pontualidade'] > 0 
+                      ? renderizarEstrelas(avaliacoesPorCategoria['Pontualidade'])
+                      : <Text style={styles.noRatingText}>Sem avaliações</Text>
+                    }
+                  </View>
+                  <View style={styles.ratingRow}>
+                    <Text style={styles.ratingLabel}>Trato Pessoal</Text>
+                    {avaliacoesPorCategoria['Trato Pessoal'] > 0 
+                      ? renderizarEstrelas(avaliacoesPorCategoria['Trato Pessoal'])
+                      : <Text style={styles.noRatingText}>Sem avaliações</Text>
+                    }
+                  </View>
+                </>
+              ) : (
+                <Text style={styles.noRatingText}>Sem avaliações disponíveis</Text>
+              )}
             </View>
           </View>
 
@@ -420,6 +557,27 @@ const styles = StyleSheet.create({
   stars: {
     fontSize: 16,
     color: '#FFD700',
+  },
+  starsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  loadingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    gap: 10,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#666',
+  },
+  noRatingText: {
+    fontSize: 14,
+    color: '#999',
+    fontStyle: 'italic',
   },
   messageSection: {
     marginBottom: 25,

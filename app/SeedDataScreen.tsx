@@ -312,7 +312,10 @@ export default function SeedDataScreen() {
               let deletados = 0;
               let erros = 0;
 
-              // Deleta cada documento
+              // Coleta os IDs dos profissionais antes de deletar
+              const profissionaisIds = querySnapshot.docs.map(doc => doc.id);
+              
+              // Deleta cada documento de profissional
               for (const docSnap of querySnapshot.docs) {
                 try {
                   setProgress(`Deletando profissional... (${deletados + 1}/${total})`);
@@ -322,6 +325,32 @@ export default function SeedDataScreen() {
                   console.error(`Erro ao deletar profissional ${docSnap.id}:`, error);
                   erros++;
                 }
+              }
+              
+              // Limpa também as avaliações relacionadas aos profissionais deletados
+              setProgress('Limpando avaliações...');
+              try {
+                const avaliacoesSnapshot = await getDocs(collection(db, 'avaliacoes'));
+                let avaliacoesDeletadas = 0;
+                
+                for (const avaliacaoDoc of avaliacoesSnapshot.docs) {
+                  const avaliacaoData = avaliacaoDoc.data();
+                  if (profissionaisIds.includes(avaliacaoData.profissionalId)) {
+                    try {
+                      await deleteDoc(doc(db, 'avaliacoes', avaliacaoDoc.id));
+                      avaliacoesDeletadas++;
+                    } catch (error) {
+                      console.error(`Erro ao deletar avaliação ${avaliacaoDoc.id}:`, error);
+                    }
+                  }
+                }
+                
+                if (avaliacoesDeletadas > 0) {
+                  setProgress(`Profissionais e ${avaliacoesDeletadas} avaliações deletados`);
+                }
+              } catch (error) {
+                console.warn('Erro ao limpar avaliações:', error);
+                // Continua mesmo se houver erro ao limpar avaliações
               }
 
               setLimpando(false);
@@ -373,7 +402,48 @@ export default function SeedDataScreen() {
                   atualizadoEm: new Date()
                 };
 
-                await addDoc(collection(db, 'profissionais'), profissionalComTimestamp);
+                // Adiciona o profissional
+                const profissionalRef = await addDoc(collection(db, 'profissionais'), profissionalComTimestamp);
+                const profissionalId = profissionalRef.id;
+                
+                // Cria avaliações para o profissional
+                // Cria cerca de 15 avaliações (proporcional ao numeroAvaliacoes, mas limitado para não criar muitos dados)
+                const numAvaliacoes = Math.min(15, Math.floor(profissional.numeroAvaliacoes / 10) || 10);
+                const avaliacaoMedia = profissional.avaliacao;
+                
+                // Gera avaliações que, em média, resultem na nota do profissional
+                for (let j = 0; j < numAvaliacoes; j++) {
+                  // Variação de ±0.3 em torno da média para criar variação realista
+                  const variacao = (Math.random() - 0.5) * 0.6; // -0.3 a +0.3
+                  const notaBase = Math.max(1, Math.min(5, avaliacaoMedia + variacao));
+                  
+                  // Gera notas para cada categoria com pequena variação entre elas
+                  const qualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                  const preco = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                  const pontualidade = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                  const tratoPessoal = Math.max(1, Math.min(5, notaBase + (Math.random() - 0.5) * 0.4));
+                  
+                  // Calcula nota média das categorias
+                  const notaMedia = (qualidade + preco + pontualidade + tratoPessoal) / 4;
+                  
+                  // ID fictício de usuário (já que não temos usuários reais no seed)
+                  const usuarioIdFicticio = `usuario_seed_${i}_${j}`;
+                  
+                  // Cria a avaliação
+                  await addDoc(collection(db, 'avaliacoes'), {
+                    profissionalId: profissionalId,
+                    usuarioId: usuarioIdFicticio,
+                    nota: Math.round(notaMedia * 10) / 10, // Arredonda para 1 casa decimal
+                    categorias: {
+                      qualidade: Math.round(qualidade * 10) / 10,
+                      preco: Math.round(preco * 10) / 10,
+                      pontualidade: Math.round(pontualidade * 10) / 10,
+                      tratoPessoal: Math.round(tratoPessoal * 10) / 10
+                    },
+                    criadoEm: new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000) // Data aleatória nos últimos 365 dias
+                  });
+                }
+                
                 sucessos++;
                 setResults({ success: sucessos, error: erros });
               } catch (error) {
@@ -427,6 +497,7 @@ export default function SeedDataScreen() {
           <Text style={styles.infoText}>• 1 Jardineiro</Text>
           <Text style={styles.infoText}>• 1 Técnico de Ar Condicionado</Text>
           <Text style={styles.infoText}>• Cidades: São Paulo, Rio de Janeiro e Belo Horizonte</Text>
+          <Text style={styles.infoText}>• Criará avaliações de exemplo para cada profissional</Text>
         </View>
 
         {(loading || limpando) ? (
