@@ -1,6 +1,6 @@
 # 🛠️ ServicY
 
-**ServicY** é um aplicativo mobile desenvolvido em React Native com Expo que conecta usuários a prestadores de serviços locais. O projeto foi desenvolvido como Trabalho de Conclusão de Curso (TCC) e oferece uma plataforma intuitiva para encontrar e contratar serviços diversos.
+**ServicY** é um aplicativo mobile desenvolvido em React Native com Expo que conecta usuários a prestadores de serviços locais. O projeto foi desenvolvido como Trabalho de Conclusão de Curso (TCC) de Engenharia da Computação e oferece uma plataforma intuitiva para encontrar e contratar serviços diversos.
 
 ## 📱 Sobre o Projeto
 

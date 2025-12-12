@@ -74,6 +74,7 @@ import { useFirebaseContext } from '../config/FirebaseProvider';
  * if (!isAuthenticated) return <LoginScreen />;
  * return <HomeScreen />;
  */
+
 export const useAuth = () => {
   // Obtém instância do Auth e estado de inicialização do Context
   const { auth, isInitialized } = useFirebaseContext();
@@ -588,7 +589,7 @@ export const useUsuarios = () => {
    *   cidade: 'São Paulo'
    * });
    */
-  //Função que salva o perfil do usuário no Firestore
+  //Função que salva o perfil de registro do usuário no Firestore
   const criarPerfilUsuario = useCallback(async (userId: string, dadosUsuario: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
