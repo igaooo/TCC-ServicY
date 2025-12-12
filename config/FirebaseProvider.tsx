@@ -133,7 +133,7 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
     const MAX_RETRIES = 3;
 
     /**
-     * Função assíncrona que inicializa o Firebase
+     * Função que inicializa o Firebase
      * 
      * Esta função:
      * - Inicializa o Firebase App
@@ -151,9 +151,14 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
         // PASSO 1: Inicializar Firebase App
         // Verifica se já existe uma instância do App
         // Firebase só permite uma instância por aplicação
+        // Variável que armazenará a instância do Firebase App
         let appInstance: FirebaseApp;
+        // Verifica se já existe alguma instância do Firebase App
+        // getApps() retorna array com todas as instâncias existentes
+        // Se length === 0, significa que é a primeira inicialização
         if (getApps().length === 0) {
-          // Primeira inicialização: cria nova instância
+          // Primeira inicialização: cria nova instância do Firebase App
+          // initializeApp() cria e retorna a instância usando as credenciais
           appInstance = initializeApp(FIREBASE_CONFIG);
           console.log(' Firebase App inicializado');
         } else {
@@ -183,7 +188,7 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
               // em ambientes móveis com conexões instáveis
               experimentalAutoDetectLongPolling: true,
             });
-            console.log(' Firestore inicializado com initializeFirestore');
+            console.log('Firestore inicializado com initializeFirestore');
           } catch (initError: any) {
             // Se já foi inicializado, obtém instância existente
             if (initError.message?.includes('already been initialized') || 

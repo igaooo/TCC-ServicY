@@ -335,11 +335,11 @@ export const useProfissionais = () => {
       let q;
       
       // TENTATIVA 1: Query com orderBy (requer índice no Firestore)
-      // Tenta ordenar por avaliação (melhores primeiro)
-      try {
+      // Tenta ordenar por avaliação (melhores primeiro) coleções no banco de dados
+      try { 
         q = query(
           collection(db, 'profissionais'),
-          orderBy('avaliacao', 'desc') // Ordena por avaliação descendente
+          orderBy('avaliacao', 'desc') // Ordena por avaliação decrescente
         );
         
         // Adiciona filtro de categoria se fornecido
