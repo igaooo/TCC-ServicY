@@ -71,20 +71,20 @@ export default function ProfileScreen() {
 
     // Se já carregou para este usuário, não carrega novamente
     if (ultimoUserIdCarregadoRef.current === currentUserId && perfilCarregadoRef.current) {
-      console.log('✅ Perfil já carregado para este usuário');
+      console.log(' Perfil já carregado para este usuário');
       setCarregandoPerfil(false);
       return;
     }
 
     // Evita múltiplas execuções simultâneas
     if (carregandoRef.current) {
-      console.log('⚠️ Carregamento já em andamento');
+      console.log(' Carregamento já em andamento');
       return;
     }
 
     // Evita executar se ainda estiver carregando a autenticação
     if (authLoading) {
-      console.log('⏳ Aguardando autenticação...');
+      console.log(' Aguardando autenticação...');
       return;
     }
 

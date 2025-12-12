@@ -1,3 +1,23 @@
+/**
+ * Hooks Customizados para Firebase
+ * 
+ * Este arquivo contém hooks React que abstraem a lógica do Firebase,
+ * fornecendo uma API simples e reutilizável para:
+ * - Autenticação (login, registro, logout)
+ * - Gerenciamento de Profissionais
+ * - Gerenciamento de Usuários
+ * - Solicitações de Contato
+ * - Avaliações
+ * 
+ * Todos os hooks:
+ * - Retornam objetos com formato { success: boolean, data?: any, error?: string }
+ * - Gerenciam estados de loading automaticamente
+ * - Tratam erros de forma consistente
+ * - Previnem múltiplas execuções simultâneas quando necessário
+ * 
+ * @see https://firebase.google.com/docs
+ */
+
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { 
   signInWithEmailAndPassword, 
@@ -23,13 +43,58 @@ import {
 } from 'firebase/firestore';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 
-// Hook para autenticação
+/**
+ * Hook useAuth - Autenticação de Usuários
+ * 
+ * Gerencia autenticação de usuários com Firebase Auth:
+ * - Login com email e senha
+ * - Registro de novos usuários
+ * - Logout
+ * - Estado do usuário atual (logado/não logado)
+ * - Listener automático de mudanças de autenticação
+ * 
+ * Características:
+ * - Listener automático que detecta login/logout em tempo real
+ * - Timeout de segurança para evitar loading infinito
+ * - Estado de loading para indicar quando está verificando autenticação
+ * 
+ * @returns Objeto com:
+ * - user: Usuário atual (null se não logado)
+ * - loading: Se está verificando autenticação
+ * - login: Função para fazer login
+ * - register: Função para registrar novo usuário
+ * - logout: Função para fazer logout
+ * - isAuthenticated: Boolean indicando se usuário está logado
+ * - isInitialized: Se Firebase foi inicializado
+ * 
+ * @example
+ * const { user, loading, login, logout, isAuthenticated } = useAuth();
+ * 
+ * if (loading) return <Loading />;
+ * if (!isAuthenticated) return <LoginScreen />;
+ * return <HomeScreen />;
+ */
 export const useAuth = () => {
+  // Obtém instância do Auth e estado de inicialização do Context
   const { auth, isInitialized } = useFirebaseContext();
+  
+  // Estado do usuário atual (null = não logado)
   const [user, setUser] = useState<User | null>(null);
+  
+  // Estado de loading (true enquanto verifica autenticação)
   const [loading, setLoading] = useState(true);
 
+  /**
+   * Effect que configura listener de mudanças de autenticação
+   * 
+   * O listener detecta automaticamente quando:
+   * - Usuário faz login
+   * - Usuário faz logout
+   * - Token expira
+   * - Sessão é restaurada (app reaberto)
+   */
   useEffect(() => {
+    // Se Firebase não foi inicializado, não configura listener
     if (!isInitialized || !auth) {
       console.warn('Firebase Auth não está inicializado ainda');
       setLoading(false);
@@ -38,73 +103,133 @@ export const useAuth = () => {
 
     console.log('useAuth: Configurando listener de autenticação...');
     
-    // Timeout de segurança para evitar loading infinito
+    // Timeout de segurança: para loading após 10 segundos
+    // Previne loading infinito se listener nunca disparar
     const timeoutId = setTimeout(() => {
       console.warn('⚠️ useAuth: Timeout - parando loading após 10 segundos');
       setLoading(false);
     }, 10000);
     
+    // Flag para prevenir atualizações após desmontagem
     let isUnsubscribed = false;
     
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (isUnsubscribed) return;
-      
-      console.log('useAuth: Estado de autenticação mudou:', user ? 'Usuário logado' : 'Usuário não logado');
-      setUser(user);
-      setLoading(false);
-      clearTimeout(timeoutId);
-    }, (error) => {
-      if (isUnsubscribed) return;
-      
-      console.error('❌ Erro no listener de autenticação:', error);
-      setLoading(false);
-      clearTimeout(timeoutId);
-    });
+    // Configura listener de mudanças de autenticação
+    // Dispara sempre que estado de autenticação muda
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      // Callback de sucesso: usuário logou ou deslogou
+      (user) => {
+        // Se componente foi desmontado, não atualiza estado
+        if (isUnsubscribed) return;
+        
+        console.log('useAuth: Estado de autenticação mudou:', user ? 'Usuário logado' : 'Usuário não logado');
+        setUser(user); // Atualiza usuário (null se deslogou)
+        setLoading(false); // Para loading
+        clearTimeout(timeoutId); // Cancela timeout
+      },
+      // Callback de erro: erro ao verificar autenticação
+      (error) => {
+        if (isUnsubscribed) return;
+        
+        console.error('❌ Erro no listener de autenticação:', error);
+        setLoading(false); // Para loading mesmo em caso de erro
+        clearTimeout(timeoutId);
+      }
+    );
 
+    // Cleanup: remove listener quando componente desmonta
     return () => {
-      isUnsubscribed = true;
-      clearTimeout(timeoutId);
-      unsubscribe();
+      isUnsubscribed = true; // Marca como desinscrito
+      clearTimeout(timeoutId); // Cancela timeout
+      unsubscribe(); // Remove listener
     };
-  }, [auth, isInitialized]);
+  }, [auth, isInitialized]); // Re-executa se auth ou isInitialized mudarem
 
+  /**
+   * Função para fazer login com email e senha
+   * 
+   * @param email - Email do usuário
+   * @param password - Senha do usuário
+   * @returns { success: boolean, user?: User, error?: string }
+   * 
+   * @example
+   * const result = await login('user@example.com', 'password123');
+   * if (result.success) {
+   *   // Login bem-sucedido, result.user contém dados do usuário
+   * }
+   */
   const login = async (email: string, password: string) => {
     if (!auth) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Autentica usuário com Firebase Auth
       const result = await signInWithEmailAndPassword(auth, email, password);
       return { success: true, user: result.user };
     } catch (error: any) {
+      // Retorna erro amigável (ex: "auth/user-not-found", "auth/wrong-password")
       return { success: false, error: error.message || 'Erro ao fazer login' };
     }
   };
 
+  /**
+   * Função para registrar novo usuário
+   * 
+   * Cria conta no Firebase Auth e opcionalmente atualiza o nome de exibição.
+   * 
+   * @param email - Email do novo usuário
+   * @param password - Senha do novo usuário (mínimo 6 caracteres)
+   * @param displayName - Nome de exibição (opcional)
+   * @returns { success: boolean, user?: User, error?: string }
+   * 
+   * @example
+   * const result = await register('new@example.com', 'password123', 'João Silva');
+   * if (result.success) {
+   *   // Conta criada, result.user contém dados do novo usuário
+   * }
+   */
   const register = async (email: string, password: string, displayName?: string) => {
     if (!auth) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Cria conta no Firebase Auth
       const result = await createUserWithEmailAndPassword(auth, email, password);
       
+      // Se displayName foi fornecido, atualiza perfil do usuário
       if (displayName && result.user) {
         await updateProfile(result.user, { displayName });
       }
       
       return { success: true, user: result.user };
     } catch (error: any) {
+      // Retorna erro amigável (ex: "auth/email-already-in-use", "auth/weak-password")
       return { success: false, error: error.message || 'Erro ao criar conta' };
     }
   };
 
+  /**
+   * Função para fazer logout
+   * 
+   * Desautentica o usuário atual e limpa a sessão.
+   * 
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * const result = await logout();
+   * if (result.success) {
+   *   // Logout bem-sucedido, usuário foi deslogado
+   * }
+   */
   const logout = async () => {
     if (!auth) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Desautentica usuário
       await signOut(auth);
       return { success: true };
     } catch (error: any) {
@@ -113,25 +238,85 @@ export const useAuth = () => {
   };
 
   return {
-    user,
-    loading,
-    login,
-    register,
-    logout,
-    isAuthenticated: !!user,
-    isInitialized
+    user,                    // Usuário atual (null se não logado)
+    loading,                 // Se está verificando autenticação
+    login,                   // Função para fazer login
+    register,                // Função para registrar novo usuário
+    logout,                  // Função para fazer logout
+    isAuthenticated: !!user, // Boolean: true se usuário está logado
+    isInitialized           // Se Firebase foi inicializado
   };
 };
 
-// Hook para Firestore - Profissionais
+/**
+ * Hook useProfissionais - Gerenciamento de Profissionais
+ * 
+ * Gerencia operações CRUD (Create, Read, Update) para profissionais de serviço:
+ * - Buscar profissionais (com filtros opcionais)
+ * - Adicionar novo profissional
+ * - Atualizar profissional existente
+ * - Buscar cidades disponíveis
+ * - Verificar se usuário é profissional
+ * 
+ * Características:
+ * - Previne múltiplas buscas simultâneas
+ * - Tratamento robusto de erros (não trava UI)
+ * - Fallback se índice do Firestore não existir
+ * - Ordenação por avaliação (melhores primeiro)
+ * 
+ * @returns Objeto com:
+ * - profissionais: Lista de profissionais (estado local)
+ * - loading: Se está carregando dados
+ * - buscarProfissionais: Busca profissionais com filtros
+ * - buscarCidadesDisponiveis: Lista todas as cidades
+ * - adicionarProfissional: Adiciona novo profissional
+ * - atualizarProfissional: Atualiza profissional existente
+ * - verificarSeEhProfissional: Verifica se userId é profissional
+ * 
+ * @example
+ * const { profissionais, loading, buscarProfissionais } = useProfissionais();
+ * 
+ * useEffect(() => {
+ *   buscarProfissionais('Eletricista', 10);
+ * }, []);
+ */
 export const useProfissionais = () => {
+  // Obtém instância do Firestore do Context
   const { db } = useFirebaseContext();
+  
+  // Estado local com lista de profissionais
   const [profissionais, setProfissionais] = useState<any[]>([]);
+  
+  // Estado de loading
   const [loading, setLoading] = useState(false);
+  
+  // Ref para prevenir múltiplas buscas simultâneas
   const buscandoRef = useRef(false);
 
+  /**
+   * Busca profissionais no Firestore
+   * 
+   * Busca profissionais com filtros opcionais:
+   * - Por categoria (ex: 'Eletricista', 'Encanador')
+   * - Com limite de resultados
+   * - Ordenados por avaliação (melhores primeiro)
+   * 
+   * Estratégia de fallback:
+   * - Tenta usar orderBy primeiro (requer índice no Firestore)
+   * - Se falhar (índice não existe), busca sem orderBy
+   * - Isso permite funcionar mesmo sem configurar índices
+   * 
+   * @param categoria - Categoria para filtrar (opcional)
+   * @param limite - Número máximo de resultados (opcional)
+   * @returns { success: boolean, data: any[], error?: string }
+   * 
+   * @example
+   * const result = await buscarProfissionais('Eletricista', 10);
+   * // Retorna top 10 eletricistas ordenados por avaliação
+   */
   const buscarProfissionais = useCallback(async (categoria?: string, limite?: number) => {
-    // Evita múltiplas execuções simultâneas
+    // Previne múltiplas execuções simultâneas
+    // Se já está buscando, retorna lista vazia sem fazer nova busca
     if (buscandoRef.current) {
       return { success: true, data: [] };
     }
@@ -141,30 +326,36 @@ export const useProfissionais = () => {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
+    // Marca como buscando e inicia loading
     buscandoRef.current = true;
     setLoading(true);
     
     try {
       let q;
       
-      // Tenta fazer a query com orderBy, mas se falhar (por falta de índice), tenta sem
+      // TENTATIVA 1: Query com orderBy (requer índice no Firestore)
+      // Tenta ordenar por avaliação (melhores primeiro)
       try {
         q = query(
           collection(db, 'profissionais'),
-          orderBy('avaliacao', 'desc')
+          orderBy('avaliacao', 'desc') // Ordena por avaliação descendente
         );
         
+        // Adiciona filtro de categoria se fornecido
         if (categoria) {
           q = query(q, where('categoria', '==', categoria));
         }
         
+        // Adiciona limite se fornecido
         if (limite) {
           q = query(q, limit(limite));
         }
       } catch {
-        // Se orderBy falhar (por falta de índice), tenta sem orderBy
+        // FALLBACK: Se orderBy falhar (índice não existe), busca sem orderBy
+        // Isso permite funcionar mesmo sem configurar índices no Firestore
         q = query(collection(db, 'profissionais'));
         
+        // Ainda aplica filtros mesmo sem orderBy
         if (categoria) {
           q = query(q, where('categoria', '==', categoria));
         }
@@ -174,32 +365,52 @@ export const useProfissionais = () => {
         }
       }
 
+      // Executa query e transforma documentos em objetos JavaScript
       const querySnapshot = await getDocs(q);
       const dados = querySnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
+        id: doc.id,        // ID do documento
+        ...doc.data()      // Dados do documento
       }));
       
+      // Atualiza estado local
       setProfissionais(dados);
       
-      // Se não encontrou nenhum profissional, ainda é sucesso (lista vazia)
+      // Retorna sucesso mesmo se lista estiver vazia
+      // (lista vazia não é erro, apenas não há profissionais)
       return { success: true, data: dados };
     } catch (error: any) {
-      // Em caso de erro, define lista vazia e retorna sucesso (para não travar a UI)
+      // Em caso de erro, define lista vazia e retorna sucesso
+      // Isso previne que a UI trave esperando dados que nunca virão
       setProfissionais([]);
       return { success: true, data: [], error: error.message || 'Erro ao buscar profissionais' };
     } finally {
+      // Sempre limpa flag e para loading, mesmo em caso de erro
       buscandoRef.current = false;
       setLoading(false);
     }
   }, [db]);
 
+  /**
+   * Adiciona novo profissional ao Firestore
+   * 
+   * @param dados - Objeto com dados do profissional (nome, categoria, cidade, etc.)
+   * @returns { success: boolean, id?: string, error?: string }
+   * 
+   * @example
+   * const result = await adicionarProfissional({
+   *   nome: 'João Silva',
+   *   categoria: 'Eletricista',
+   *   cidade: 'São Paulo'
+   * });
+   */
   const adicionarProfissional = async (dados: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Adiciona documento na coleção 'profissionais'
+      // Firestore gera ID automaticamente
       const docRef = await addDoc(collection(db, 'profissionais'), dados);
       return { success: true, id: docRef.id };
     } catch (error: any) {
@@ -207,12 +418,26 @@ export const useProfissionais = () => {
     }
   };
 
+  /**
+   * Atualiza profissional existente no Firestore
+   * 
+   * @param id - ID do profissional a ser atualizado
+   * @param dados - Objeto com dados a serem atualizados (apenas campos alterados)
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * const result = await atualizarProfissional('prof123', {
+   *   avaliacao: 4.5,
+   *   numeroAvaliacoes: 10
+   * });
+   */
   const atualizarProfissional = async (id: string, dados: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Atualiza apenas os campos fornecidos (merge parcial)
       await updateDoc(doc(db, 'profissionais', id), dados);
       return { success: true };
     } catch (error: any) {
@@ -220,22 +445,39 @@ export const useProfissionais = () => {
     }
   };
 
+  /**
+   * Busca todas as cidades onde há profissionais cadastrados
+   * 
+   * Útil para preencher dropdowns de filtro por cidade.
+   * 
+   * @returns { success: boolean, data?: string[], error?: string }
+   * 
+   * @example
+   * const result = await buscarCidadesDisponiveis();
+   * // result.data = ['São Paulo', 'Rio de Janeiro', 'Belo Horizonte', ...]
+   */
   const buscarCidadesDisponiveis = async () => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
     }
 
     try {
+      // Busca todos os profissionais
       const querySnapshot = await getDocs(collection(db, 'profissionais'));
+      
+      // Usa Set para evitar cidades duplicadas
       const cidades = new Set<string>();
       
+      // Extrai cidades únicas de todos os profissionais
       querySnapshot.docs.forEach(doc => {
         const data = doc.data();
+        // Ignora cidades vazias ou apenas espaços
         if (data.cidade && data.cidade.trim() !== '') {
-          cidades.add(data.cidade.trim());
+          cidades.add(data.cidade.trim()); // trim remove espaços extras
         }
       });
       
+      // Converte Set para Array e ordena alfabeticamente
       const cidadesArray = Array.from(cidades).sort();
       return { success: true, data: cidadesArray };
     } catch (error: any) {
@@ -243,12 +485,28 @@ export const useProfissionais = () => {
     }
   };
 
+  /**
+   * Verifica se um userId é um profissional cadastrado
+   * 
+   * Útil para determinar se usuário pode acessar funcionalidades de profissional.
+   * 
+   * @param userId - ID do usuário do Firebase Auth
+   * @returns { success: boolean, isProfessional: boolean, profissional?: any, error?: string }
+   * 
+   * @example
+   * const result = await verificarSeEhProfissional(user.uid);
+   * if (result.isProfessional) {
+   *   // Usuário é profissional, mostrar opções de profissional
+   * }
+   */
   const verificarSeEhProfissional = useCallback(async (userId: string) => {
     if (!db || !userId) {
       return { success: false, isProfessional: false };
     }
 
     try {
+      // Busca profissional com userId correspondente
+      // limit(1) porque só precisa saber se existe (não precisa de todos)
       const q = query(
         collection(db, 'profissionais'),
         where('userId', '==', userId),
@@ -256,8 +514,12 @@ export const useProfissionais = () => {
       );
 
       const querySnapshot = await getDocs(q);
-      const isProfessional = !querySnapshot.empty;
-      const profissional = isProfessional ? { id: querySnapshot.docs[0].id, ...querySnapshot.docs[0].data() } : null;
+      const isProfessional = !querySnapshot.empty; // true se encontrou algum
+      
+      // Se é profissional, retorna também os dados do profissional
+      const profissional = isProfessional 
+        ? { id: querySnapshot.docs[0].id, ...querySnapshot.docs[0].data() } 
+        : null;
       
       return { success: true, isProfessional, profissional };
     } catch (error: any) {
@@ -276,11 +538,56 @@ export const useProfissionais = () => {
   };
 };
 
-// Hook para Firestore - Usuários
+/**
+ * Hook useUsuarios - Gerenciamento de Perfis de Usuários
+ * 
+ * Gerencia operações CRUD para perfis de usuários (clientes):
+ * - Criar perfil de usuário
+ * - Buscar perfil de usuário
+ * - Atualizar perfil de usuário
+ * - Excluir perfil de usuário
+ * 
+ * Características:
+ * - Previne múltiplas buscas simultâneas para o mesmo usuário
+ * - Garante que cidade e estado sempre existam (mesmo que vazios)
+ * - Tratamento específico de erros de permissão
+ * - Cria documento se não existir ao atualizar
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - criarPerfilUsuario: Cria novo perfil
+ * - buscarPerfilUsuario: Busca perfil existente
+ * - atualizarPerfilUsuario: Atualiza perfil (cria se não existir)
+ * - excluirPerfilUsuario: Exclui perfil
+ * 
+ * @example
+ * const { buscarPerfilUsuario, atualizarPerfilUsuario } = useUsuarios();
+ * 
+ * const perfil = await buscarPerfilUsuario(user.uid);
+ * if (perfil.success) {
+ *   console.log(perfil.data);
+ * }
+ */
 export const useUsuarios = () => {
   const { db } = useFirebaseContext();
   const [loading, setLoading] = useState(false);
 
+  /**
+   * Cria novo perfil de usuário no Firestore
+   * 
+   * Usa userId como ID do documento (um usuário = um documento).
+   * 
+   * @param userId - ID do usuário do Firebase Auth
+   * @param dadosUsuario - Dados do perfil (nome, email, cidade, estado, etc.)
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * await criarPerfilUsuario(user.uid, {
+   *   nome: 'João Silva',
+   *   email: 'joao@example.com',
+   *   cidade: 'São Paulo'
+   * });
+   */
   const criarPerfilUsuario = useCallback(async (userId: string, dadosUsuario: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -288,9 +595,11 @@ export const useUsuarios = () => {
     
     setLoading(true);
     try {
+      // setDoc cria documento com ID específico (userId)
+      // Se documento já existe, sobrescreve (use updateDoc para atualizar)
       await setDoc(doc(db, 'usuarios', userId), {
         ...dadosUsuario,
-        criadoEm: new Date()
+        criadoEm: new Date() // Timestamp de criação
       });
       return { success: true };
     } catch (error: any) {
@@ -300,10 +609,26 @@ export const useUsuarios = () => {
     }
   }, [db]);
 
+  // Ref para prevenir múltiplas buscas simultâneas do mesmo usuário
   const buscandoPerfilRef = useRef<string | null>(null);
   
+  /**
+   * Busca perfil de usuário no Firestore
+   * 
+   * Previne múltiplas buscas simultâneas para o mesmo userId.
+   * 
+   * @param userId - ID do usuário do Firebase Auth
+   * @returns { success: boolean, data?: any, error?: string }
+   * 
+   * @example
+   * const result = await buscarPerfilUsuario(user.uid);
+   * if (result.success) {
+   *   console.log(result.data); // { id, nome, email, cidade, ... }
+   * }
+   */
   const buscarPerfilUsuario = useCallback(async (userId: string) => {
-    // Evita múltiplas execuções simultâneas para o mesmo usuário
+    // Previne múltiplas execuções simultâneas para o mesmo usuário
+    // Se já está buscando este userId, retorna erro
     if (buscandoPerfilRef.current === userId) {
       return { success: false, error: 'Busca já em andamento' };
     }
@@ -316,32 +641,59 @@ export const useUsuarios = () => {
       return { success: false, error: 'ID do usuário não fornecido' };
     }
     
+    // Marca como buscando este userId
     buscandoPerfilRef.current = userId;
     setLoading(true);
     
     try {
+      // Busca documento específico por ID
       const docRef = doc(db, 'usuarios', userId);
       const docSnap = await getDoc(docRef);
       
       if (docSnap.exists()) {
+        // Documento existe: retorna dados com ID
         const data = docSnap.data();
         return { success: true, data: { id: docSnap.id, ...data } };
       }
       
+      // Documento não existe
       return { success: false, error: 'Perfil não encontrado' };
     } catch (error: any) {
-      // Verifica se é erro de permissão
+      // Tratamento específico para erros de permissão
+      // Isso ajuda a identificar problemas nas regras do Firestore
       if (error.code === 'permission-denied' || error.message?.includes('permission')) {
         return { success: false, error: 'Permissão negada. Verifique as regras do Firestore.' };
       }
       
       return { success: false, error: error.message || 'Erro ao buscar perfil' };
     } finally {
+      // Sempre limpa flag e para loading
       buscandoPerfilRef.current = null;
       setLoading(false);
     }
   }, [db]);
 
+  /**
+   * Atualiza perfil de usuário (ou cria se não existir)
+   * 
+   * Esta função é "upsert" (update or insert):
+   * - Se perfil existe: atualiza apenas campos fornecidos
+   * - Se perfil não existe: cria novo perfil
+   * 
+   * Garante que cidade e estado sempre existam (mesmo que vazios),
+   * o que é útil para queries e filtros.
+   * 
+   * @param userId - ID do usuário do Firebase Auth
+   * @param dados - Dados a serem atualizados/criados
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * await atualizarPerfilUsuario(user.uid, {
+   *   nome: 'João Silva',
+   *   cidade: 'São Paulo',
+   *   estado: 'SP'
+   * });
+   */
   const atualizarPerfilUsuario = useCallback(async (userId: string, dados: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -349,17 +701,18 @@ export const useUsuarios = () => {
     
     setLoading(true);
     try {
-      // Verifica se o documento existe
+      // Verifica se documento existe antes de decidir update ou create
       const docRef = doc(db, 'usuarios', userId);
       const docSnap = await getDoc(docRef);
       
-      // Prepara os dados para salvar (garante que cidade e estado sempre sejam incluídos)
+      // Prepara dados para salvar
       const dadosParaSalvar: any = {
         ...dados,
-        atualizadoEm: new Date()
+        atualizadoEm: new Date() // Timestamp de atualização
       };
       
-      // Garante que cidade e estado estejam sempre presentes (mesmo que vazios)
+      // Garante que cidade e estado sempre existam (mesmo que vazios)
+      // Isso é importante para queries que filtram por cidade/estado
       if (!('cidade' in dadosParaSalvar)) {
         dadosParaSalvar.cidade = '';
       }
@@ -367,7 +720,7 @@ export const useUsuarios = () => {
         dadosParaSalvar.estado = '';
       }
       
-      // Debug: verificar dados antes de salvar no Firestore
+      // Debug: logs para desenvolvimento
       console.log('🔥 Salvando no Firestore:', {
         userId,
         dadosParaSalvar,
@@ -375,19 +728,20 @@ export const useUsuarios = () => {
       });
       
       if (docSnap.exists()) {
-        // Se existe, atualiza
+        // Documento existe: atualiza apenas campos fornecidos (merge parcial)
         await updateDoc(docRef, dadosParaSalvar);
         console.log('✅ Documento atualizado com sucesso');
       } else {
-        // Se não existe, cria o documento
+        // Documento não existe: cria novo documento
         await setDoc(docRef, {
           ...dadosParaSalvar,
-          criadoEm: new Date()
+          criadoEm: new Date() // Adiciona timestamp de criação
         });
         console.log('✅ Documento criado com sucesso');
       }
       
-      // Verifica se foi salvo corretamente
+      // Verificação pós-salvamento (debug)
+      // Confirma que dados foram salvos corretamente
       const docVerificacao = await getDoc(docRef);
       if (docVerificacao.exists()) {
         const dadosSalvos = docVerificacao.data();
@@ -406,6 +760,20 @@ export const useUsuarios = () => {
     }
   }, [db]);
 
+  /**
+   * Exclui perfil de usuário do Firestore
+   * 
+   * ATENÇÃO: Esta operação é irreversível!
+   * 
+   * @param userId - ID do usuário do Firebase Auth
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * const result = await excluirPerfilUsuario(user.uid);
+   * if (result.success) {
+   *   // Perfil excluído com sucesso
+   * }
+   */
   const excluirPerfilUsuario = useCallback(async (userId: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -413,6 +781,8 @@ export const useUsuarios = () => {
     
     setLoading(true);
     try {
+      // Exclui documento do Firestore
+      // Nota: Isso não exclui a conta do Firebase Auth, apenas o perfil
       await deleteDoc(doc(db, 'usuarios', userId));
       return { success: true };
     } catch (error: any) {
@@ -431,11 +801,61 @@ export const useUsuarios = () => {
   };
 };
 
-// Hook para Firestore - Solicitações de Contato
+/**
+ * Hook useSolicitacoes - Gerenciamento de Solicitações de Contato
+ * 
+ * Gerencia solicitações de contato entre clientes e profissionais:
+ * - Criar nova solicitação
+ * - Buscar solicitações de um usuário (cliente)
+ * - Buscar solicitações de um profissional
+ * - Atualizar status da solicitação (pendente/aprovada/rejeitada)
+ * 
+ * Características:
+ * - Ordenação manual por data (evita necessidade de índices)
+ * - Filtro opcional por status (apenas pendentes)
+ * - Status padrão: 'pendente'
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - criarSolicitacao: Cria nova solicitação
+ * - buscarSolicitacoesUsuario: Busca solicitações de um cliente
+ * - buscarSolicitacoesProfissional: Busca solicitações de um profissional
+ * - atualizarStatusSolicitacao: Atualiza status (aprovada/rejeitada)
+ * 
+ * @example
+ * const { criarSolicitacao, buscarSolicitacoesUsuario } = useSolicitacoes();
+ * 
+ * // Cliente cria solicitação
+ * await criarSolicitacao({
+ *   usuarioId: user.uid,
+ *   profissionalId: 'prof123',
+ *   mensagem: 'Preciso de um eletricista'
+ * });
+ * 
+ * // Busca solicitações do cliente
+ * const result = await buscarSolicitacoesUsuario(user.uid);
+ */
 export const useSolicitacoes = () => {
   const { db } = useFirebaseContext();
   const [loading, setLoading] = useState(false);
 
+  /**
+   * Cria nova solicitação de contato
+   * 
+   * Quando cliente solicita contato com profissional, cria documento
+   * na coleção 'solicitacoes' com status 'pendente'.
+   * 
+   * @param dadosSolicitacao - Dados da solicitação (usuarioId, profissionalId, mensagem, etc.)
+   * @returns { success: boolean, id?: string, error?: string }
+   * 
+   * @example
+   * await criarSolicitacao({
+   *   usuarioId: user.uid,
+   *   profissionalId: 'prof123',
+   *   mensagem: 'Preciso de ajuda com instalação elétrica',
+   *   servico: 'Instalação'
+   * });
+   */
   const criarSolicitacao = async (dadosSolicitacao: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -443,13 +863,16 @@ export const useSolicitacoes = () => {
 
     setLoading(true);
     try {
+      // Prepara dados com status padrão e timestamp
       const dadosParaSalvar = {
         ...dadosSolicitacao,
-        status: 'pendente',
+        status: 'pendente', // Status inicial: aguardando aprovação do profissional
         criadoEm: new Date()
       };
       console.log('💾 Salvando solicitação no Firebase:', dadosParaSalvar);
       
+      // Adiciona documento na coleção 'solicitacoes'
+      // Firestore gera ID automaticamente
       const docRef = await addDoc(collection(db, 'solicitacoes'), dadosParaSalvar);
       console.log('✅ Solicitação criada com sucesso! ID:', docRef.id, 'ProfissionalId:', dadosSolicitacao.profissionalId);
       return { success: true, id: docRef.id };
@@ -461,6 +884,19 @@ export const useSolicitacoes = () => {
     }
   };
 
+  /**
+   * Busca todas as solicitações de um usuário (cliente)
+   * 
+   * Retorna solicitações ordenadas por data (mais recente primeiro).
+   * Ordenação é feita manualmente para evitar necessidade de índices no Firestore.
+   * 
+   * @param userId - ID do usuário (cliente)
+   * @returns { success: boolean, data?: any[], error?: string }
+   * 
+   * @example
+   * const result = await buscarSolicitacoesUsuario(user.uid);
+   * // result.data = [solicitacao1, solicitacao2, ...] ordenadas por data
+   */
   const buscarSolicitacoesUsuario = async (userId: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -471,21 +907,27 @@ export const useSolicitacoes = () => {
     }
 
     try {
-      // Remove orderBy para evitar necessidade de índice composto
+      // Busca sem orderBy para evitar necessidade de índice composto
+      // Filtra apenas por usuarioId
       const q = query(
         collection(db, 'solicitacoes'), 
         where('usuarioId', '==', userId)
       );
       const querySnapshot = await getDocs(q);
+      
+      // Transforma documentos em objetos JavaScript
       const dados = querySnapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       }));
       
-      // Ordena manualmente por data (mais recente primeiro)
+      // Ordena manualmente por data de criação (mais recente primeiro)
+      // Isso evita necessidade de criar índice composto no Firestore
       dados.sort((a: any, b: any) => {
+        // Converte Timestamp do Firestore para Date, ou usa Date diretamente
         const dataA = a.criadoEm?.toDate ? a.criadoEm.toDate() : new Date(a.criadoEm || 0);
         const dataB = b.criadoEm?.toDate ? b.criadoEm.toDate() : new Date(b.criadoEm || 0);
+        // Ordena descendente (mais recente primeiro)
         return dataB.getTime() - dataA.getTime();
       });
       
@@ -497,6 +939,23 @@ export const useSolicitacoes = () => {
     }
   };
 
+  /**
+   * Busca solicitações de um profissional
+   * 
+   * Retorna solicitações ordenadas por data (mais recente primeiro).
+   * Pode filtrar apenas pendentes ou retornar todas.
+   * 
+   * @param profissionalId - ID do profissional
+   * @param apenasPendentes - Se true, retorna apenas solicitações pendentes (padrão: true)
+   * @returns { success: boolean, data?: any[], error?: string }
+   * 
+   * @example
+   * // Apenas pendentes
+   * const pendentes = await buscarSolicitacoesProfissional('prof123', true);
+   * 
+   * // Todas as solicitações
+   * const todas = await buscarSolicitacoesProfissional('prof123', false);
+   */
   const buscarSolicitacoesProfissional = async (profissionalId: string, apenasPendentes: boolean = true) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -511,13 +970,15 @@ export const useSolicitacoes = () => {
       
       if (apenasPendentes) {
         // Busca apenas pendentes - sem orderBy para evitar necessidade de índice
+        // Filtra por profissionalId E status 'pendente'
         q = query(
           collection(db, 'solicitacoes'), 
           where('profissionalId', '==', profissionalId),
           where('status', '==', 'pendente')
         );
       } else {
-        // Busca todas as solicitações - sem orderBy para evitar necessidade de índice
+        // Busca todas as solicitações do profissional (qualquer status)
+        // Sem orderBy para evitar necessidade de índice
         q = query(
           collection(db, 'solicitacoes'), 
           where('profissionalId', '==', profissionalId)
@@ -544,6 +1005,22 @@ export const useSolicitacoes = () => {
     }
   };
 
+  /**
+   * Atualiza status de uma solicitação
+   * 
+   * Usado pelo profissional para aprovar ou rejeitar solicitações.
+   * 
+   * @param solicitacaoId - ID da solicitação
+   * @param status - Novo status ('pendente', 'aprovada', 'rejeitada', 'concluida')
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * // Aprovar solicitação
+   * await atualizarStatusSolicitacao('solic123', 'aprovada');
+   * 
+   * // Rejeitar solicitação
+   * await atualizarStatusSolicitacao('solic123', 'rejeitada');
+   */
   const atualizarStatusSolicitacao = async (solicitacaoId: string, status: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -551,6 +1028,7 @@ export const useSolicitacoes = () => {
 
     setLoading(true);
     try {
+      // Atualiza apenas o campo status e timestamp
       await updateDoc(doc(db, 'solicitacoes', solicitacaoId), { 
         status,
         atualizadoEm: new Date()
@@ -572,11 +1050,67 @@ export const useSolicitacoes = () => {
   };
 };
 
-// Hook para Firestore - Avaliações
+/**
+ * Hook useAvaliacoes - Gerenciamento de Avaliações
+ * 
+ * Gerencia avaliações de profissionais pelos clientes:
+ * - Criar avaliação (com nota, comentário e categorias opcionais)
+ * - Buscar avaliações de um profissional
+ * - Atualização automática da média de avaliações do profissional
+ * 
+ * Características:
+ * - Calcula média automática quando há categorias (qualidade, preço, etc.)
+ * - Atualiza média do profissional automaticamente após criar avaliação
+ * - Ordenação manual por data (evita necessidade de índices)
+ * - Não falha criação de avaliação se atualizar média falhar
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - criarAvaliacao: Cria nova avaliação
+ * - buscarAvaliacoesProfissional: Busca avaliações de um profissional
+ * 
+ * @example
+ * const { criarAvaliacao, buscarAvaliacoesProfissional } = useAvaliacoes();
+ * 
+ * // Criar avaliação simples
+ * await criarAvaliacao('prof123', user.uid, 5, 'Excelente serviço!');
+ * 
+ * // Criar avaliação com categorias
+ * await criarAvaliacao('prof123', user.uid, 0, 'Ótimo!', {
+ *   qualidade: 5,
+ *   preco: 4,
+ *   pontualidade: 5
+ * });
+ */
 export const useAvaliacoes = () => {
   const { db } = useFirebaseContext();
   const [loading, setLoading] = useState(false);
 
+  /**
+   * Cria nova avaliação de profissional
+   * 
+   * Salva avaliação e automaticamente atualiza a média de avaliações
+   * do profissional. Se houver categorias, calcula média delas.
+   * 
+   * @param profissionalId - ID do profissional avaliado
+   * @param usuarioId - ID do usuário que está avaliando
+   * @param nota - Nota geral (0-5) ou ignorada se categorias fornecidas
+   * @param comentario - Comentário textual (opcional)
+   * @param categorias - Objeto com notas por categoria (opcional)
+   *                     Ex: { qualidade: 5, preco: 4, pontualidade: 5 }
+   * @returns { success: boolean, id?: string, error?: string }
+   * 
+   * @example
+   * // Avaliação simples
+   * await criarAvaliacao('prof123', user.uid, 5, 'Excelente!');
+   * 
+   * // Avaliação com categorias (média calculada automaticamente)
+   * await criarAvaliacao('prof123', user.uid, 0, 'Ótimo!', {
+   *   qualidade: 5,
+   *   preco: 4,
+   *   pontualidade: 5
+   * });
+   */
   const criarAvaliacao = async (profissionalId: string, usuarioId: string, nota: number, comentario?: string, categorias?: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };
@@ -584,29 +1118,33 @@ export const useAvaliacoes = () => {
 
     setLoading(true);
     try {
-      // Salva a avaliação principal
+      // Prepara dados da avaliação
       const avaliacaoData: any = {
         profissionalId,
         usuarioId,
-        nota,
+        nota, // Nota geral (será sobrescrita se houver categorias)
         criadoEm: new Date()
       };
 
+      // Adiciona comentário se fornecido
       if (comentario) {
         avaliacaoData.comentario = comentario;
       }
 
-      // Se houver categorias (qualidade, preço, etc), salva também
+      // Se houver categorias (qualidade, preço, pontualidade, etc)
       if (categorias) {
         avaliacaoData.categorias = categorias;
-        // Calcula a média das categorias como nota geral
+        
+        // Calcula média das categorias como nota geral
+        // Filtra apenas valores numéricos e calcula média
         const valores = Object.values(categorias).filter((v): v is number => typeof v === 'number');
         avaliacaoData.nota = valores.reduce((acc, val) => acc + val, 0) / valores.length;
       }
 
+      // Salva avaliação na coleção 'avaliacoes'
       const docRef = await addDoc(collection(db, 'avaliacoes'), avaliacaoData);
 
-      // Atualiza a média de avaliações do profissional
+      // Atualiza média de avaliações do profissional automaticamente
       try {
         // Busca todas as avaliações do profissional
         const avaliacoesQuery = query(
@@ -614,19 +1152,25 @@ export const useAvaliacoes = () => {
           where('profissionalId', '==', profissionalId)
         );
         const avaliacoesSnapshot = await getDocs(avaliacoesQuery);
+        
+        // Extrai todas as notas
         const todasAvaliacoes = avaliacoesSnapshot.docs.map(doc => doc.data().nota || 0);
+        
+        // Calcula média aritmética
         const mediaAvaliacao = todasAvaliacoes.reduce((acc, nota) => acc + nota, 0) / todasAvaliacoes.length;
 
-        // Atualiza o profissional
+        // Atualiza documento do profissional com nova média
         const profissionalRef = doc(db, 'profissionais', profissionalId);
         await updateDoc(profissionalRef, {
-          avaliacao: mediaAvaliacao,
-          numeroAvaliacoes: todasAvaliacoes.length,
+          avaliacao: mediaAvaliacao,              // Média atualizada
+          numeroAvaliacoes: todasAvaliacoes.length, // Total de avaliações
           atualizadoEm: new Date()
         });
       } catch (error) {
+        // Se atualizar média falhar, não falha a criação da avaliação
+        // A avaliação já foi salva, apenas a média não foi atualizada
+        // (pode ser atualizada depois manualmente ou em próxima avaliação)
         console.error('Erro ao atualizar média do profissional:', error);
-        // Não falha a criação da avaliação se atualizar a média falhar
       }
 
       return { success: true, id: docRef.id };
@@ -637,13 +1181,27 @@ export const useAvaliacoes = () => {
     }
   };
 
+  /**
+   * Busca todas as avaliações de um profissional
+   * 
+   * Retorna avaliações ordenadas por data (mais recente primeiro).
+   * Ordenação manual para evitar necessidade de índices.
+   * 
+   * @param profissionalId - ID do profissional
+   * @returns { success: boolean, data?: any[], error?: string }
+   * 
+   * @example
+   * const result = await buscarAvaliacoesProfissional('prof123');
+   * // result.data = [avaliacao1, avaliacao2, ...] ordenadas por data
+   */
   const buscarAvaliacoesProfissional = async (profissionalId: string) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado', data: [] };
     }
 
     try {
-      // Busca sem orderBy para evitar problemas com índices, ordena manualmente depois
+      // Busca sem orderBy para evitar problemas com índices
+      // Ordenação será feita manualmente depois
       const q = query(
         collection(db, 'avaliacoes'),
         where('profissionalId', '==', profissionalId)

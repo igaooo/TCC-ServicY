@@ -1,3 +1,6 @@
+
+//Tela exibida quando o usuário navega para uma rota que não existe.  
+
 import { Link, Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 

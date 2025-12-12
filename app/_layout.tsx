@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { FirebaseProvider } from '@/config/FirebaseProvider';
-
+//Layout raiz da aplicação usando Expo Router
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const [loaded] = useFonts({
