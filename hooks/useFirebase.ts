@@ -106,7 +106,7 @@ export const useAuth = () => {
     // Timeout de segurança: para loading após 10 segundos
     // Previne loading infinito se listener nunca disparar
     const timeoutId = setTimeout(() => {
-      console.warn('⚠️ useAuth: Timeout - parando loading após 10 segundos');
+      console.warn(' useAuth: Timeout - parando loading após 10 segundos');
       setLoading(false);
     }, 10000);
     
@@ -131,7 +131,7 @@ export const useAuth = () => {
       (error) => {
         if (isUnsubscribed) return;
         
-        console.error('❌ Erro no listener de autenticação:', error);
+        console.error(' Erro no listener de autenticação:', error);
         setLoading(false); // Para loading mesmo em caso de erro
         clearTimeout(timeoutId);
       }
@@ -588,6 +588,7 @@ export const useUsuarios = () => {
    *   cidade: 'São Paulo'
    * });
    */
+  //Função que salva o perfil do usuário no Firestore
   const criarPerfilUsuario = useCallback(async (userId: string, dadosUsuario: any) => {
     if (!db) {
       return { success: false, error: 'Firebase não foi inicializado' };

@@ -144,9 +144,6 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
     const initializeFirebase = async () => {
       try {
         // Delay progressivo: aumenta a cada tentativa
-        // Primeira tentativa: 1000ms
-        // Segunda tentativa: 1500ms
-        // Terceira tentativa: 2000ms
         // Isso dá mais tempo para o sistema se preparar em retries
         const delay = 1000 + (retryCount * 500);
         await new Promise(resolve => setTimeout(resolve, delay));
@@ -158,11 +155,11 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
         if (getApps().length === 0) {
           // Primeira inicialização: cria nova instância
           appInstance = initializeApp(FIREBASE_CONFIG);
-          console.log('✅ Firebase App inicializado');
+          console.log(' Firebase App inicializado');
         } else {
           // Já existe: obtém instância existente
           appInstance = getApp();
-          console.log('✅ Firebase App já existente');
+          console.log(' Firebase App já existente');
         }
 
         // Verifica se componente ainda está montado antes de continuar
@@ -186,26 +183,26 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
               // em ambientes móveis com conexões instáveis
               experimentalAutoDetectLongPolling: true,
             });
-            console.log('✅ Firestore inicializado com initializeFirestore');
+            console.log(' Firestore inicializado com initializeFirestore');
           } catch (initError: any) {
             // Se já foi inicializado, obtém instância existente
             if (initError.message?.includes('already been initialized') || 
                 initError.message?.includes('already initialized')) {
               dbInstance = getFirestore(appInstance);
-              console.log('✅ Firestore obtido (já inicializado)');
+              console.log(' Firestore obtido (já inicializado)');
             } else {
               // Fallback: tenta com getFirestore (pode não ter long polling)
               dbInstance = getFirestore(appInstance);
-              console.log('✅ Firestore inicializado com getFirestore');
+              console.log(' Firestore inicializado com getFirestore');
             }
           }
         } catch (error: any) {
-          console.warn('⚠️ Erro ao inicializar Firestore:', error.message);
+          console.warn(' Erro ao inicializar Firestore:', error.message);
           
           // Retry logic: tenta novamente se ainda há tentativas disponíveis
           if (retryCount < MAX_RETRIES) {
             retryCount++;
-            console.log(`🔄 Tentando novamente (tentativa ${retryCount}/${MAX_RETRIES})...`);
+            console.log(`Tentando novamente (tentativa ${retryCount}/${MAX_RETRIES})...`);
             // Agenda nova tentativa após 1 segundo
             setTimeout(() => initializeFirebase(), 1000);
             return; // Sai da função, não atualiza estados
@@ -222,28 +219,28 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
             authInstance = initializeAuth(appInstance);
             // No React Native, a persistência é automática via AsyncStorage
             // Não precisa configurar persistence manualmente
-            console.log('✅ Firebase Auth inicializado com initializeAuth');
+            console.log('Firebase Auth inicializado com initializeAuth');
           } catch (initError: any) {
             // Se já foi inicializado, obtém instância existente
             if (initError.message?.includes('already been initialized') ||
                 initError.message?.includes('already initialized')) {
               authInstance = getAuth(appInstance);
-              console.log('✅ Firebase Auth obtido (já inicializado)');
+              console.log('Firebase Auth obtido (já inicializado)');
             } else {
               // Fallback: usa getAuth (pode não ter persistência configurada)
               authInstance = getAuth(appInstance);
-              console.log('✅ Firebase Auth inicializado com getAuth');
+              console.log('Firebase Auth inicializado com getAuth');
             }
           }
         } catch (error: any) {
-          console.warn('⚠️ Erro ao inicializar Firebase Auth:', error.message);
+          console.warn('Erro ao inicializar Firebase Auth:', error.message);
           
           // Retry logic: só tenta novamente se Firestore também falhou
           // Se Firestore funcionou mas Auth falhou, continua sem retry
           // (Auth pode ser inicializado lazy depois)
           if (retryCount < MAX_RETRIES && !dbInstance) {
             retryCount++;
-            console.log(`🔄 Tentando novamente (tentativa ${retryCount}/${MAX_RETRIES})...`);
+            console.log(`Tentando novamente (tentativa ${retryCount}/${MAX_RETRIES})...`);
             setTimeout(() => initializeFirebase(), 1000);
             return; // Sai da função, não atualiza estados
           }
@@ -263,24 +260,24 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
           
           // Logs informativos
           if (fullyInitialized) {
-            console.log('🎉 Firebase inicializado com sucesso!');
-            console.log(`📍 Plataforma: ${Platform.OS}`);
+            console.log(' Firebase inicializado com sucesso!');
+            console.log(`Plataforma: ${Platform.OS}`);
           } else {
             // Avisa se algum serviço não foi inicializado
-            console.warn('⚠️ Firebase parcialmente inicializado');
+            console.warn('Firebase parcialmente inicializado');
             if (!dbInstance) console.warn('  - Firestore não disponível');
             if (!authInstance) console.warn('  - Auth não disponível');
           }
         }
       } catch (error: any) {
         // Tratamento de erros gerais (não capturados pelos try/catch internos)
-        console.error('❌ Erro ao inicializar Firebase:', error.message);
+        console.error('Erro ao inicializar Firebase:', error.message);
         console.error('Stack:', error.stack);
         
         // Retry logic para erros gerais
         if (mounted && retryCount < MAX_RETRIES) {
           retryCount++;
-          console.log(`🔄 Tentando novamente após erro (tentativa ${retryCount}/${MAX_RETRIES})...`);
+          console.log(`Tentando novamente após erro (tentativa ${retryCount}/${MAX_RETRIES})...`);
           // Delay maior para erros gerais (2 segundos)
           setTimeout(() => initializeFirebase(), 2000);
         } else if (mounted) {
