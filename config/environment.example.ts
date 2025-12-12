@@ -24,7 +24,7 @@ export const FIRESTORE_CONFIG = {
     PROFISSIONAIS: "profissionais",
     USUARIOS: "usuarios",
     SOLICITACOES: "solicitacoes",
-    AVALIACOES: "avaliacoes",
-    CATEGORIAS: "categorias"
+    AVALIACOES: "avaliacoes"
+    // Nota: 'categorias' não é uma coleção, é um campo objeto dentro dos documentos de 'avaliacoes'
   }
 };
