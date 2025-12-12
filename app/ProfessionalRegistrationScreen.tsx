@@ -93,16 +93,20 @@ export default function ProfessionalRegistrationScreen() {
     ]).start();
 
     try {
-      // Busca o telefone do perfil do usuário
+      // Busca o telefone, cidade e estado do perfil do usuário
       let telefoneUsuario = '';
+      let cidadeUsuario = '';
+      let estadoUsuario = '';
       try {
         const perfilResult = await buscarPerfilUsuario(user.uid);
         if (perfilResult.success && perfilResult.data) {
-          telefoneUsuario = perfilResult.data.telefone || '';
+          telefoneUsuario = perfilResult.data.telefone || perfilResult.data.celular || '';
+          cidadeUsuario = perfilResult.data.cidade || '';
+          estadoUsuario = perfilResult.data.estado || '';
         }
       } catch (error) {
-        // Se não conseguir buscar, continua sem telefone
-        console.log('Não foi possível buscar telefone do perfil');
+        // Se não conseguir buscar, continua sem os dados do perfil
+        console.log('Não foi possível buscar dados do perfil');
       }
 
       // Prepara os dados do profissional para salvar no Firebase
@@ -118,8 +122,8 @@ export default function ProfessionalRegistrationScreen() {
         telefone: telefoneUsuario,
         descricao: descricao.trim(),
         endereco: '',
-        cidade: '',
-        estado: '',
+        cidade: cidadeUsuario,
+        estado: estadoUsuario,
         disponivel: true,
         criadoEm: new Date(),
         atualizadoEm: new Date()

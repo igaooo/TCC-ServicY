@@ -298,18 +298,40 @@ export default function ProfileScreen() {
       console.log('📤 Resultado do salvamento:', resultado);
       
       if (resultado.success) {
-        // Verifica se o usuário é um profissional e sincroniza o nome
+        // Verifica se o usuário é um profissional e sincroniza os dados (nome, cidade, estado)
         try {
+          console.log('Verificando se é profissional para sincronizar cidade...');
           const profissionalCheck = await verificarSeEhProfissional(user.uid);
+          console.log('Resultado da verificação:', profissionalCheck);
+          
           if (profissionalCheck.success && profissionalCheck.isProfessional && profissionalCheck.profissional) {
-            await atualizarProfissional(profissionalCheck.profissional.id, {
+            const dadosParaSincronizar = {
               nome: nome.trim(),
+              cidade: cidadeTrimmed || '',
+              estado: estadoTrimmed || '',
               atualizadoEm: new Date()
+            };
+            
+            console.log('Sincronizando dados do profissional:', {
+              profissionalId: profissionalCheck.profissional.id,
+              dados: dadosParaSincronizar
             });
+            
+            const resultadoSincronizacao = await atualizarProfissional(profissionalCheck.profissional.id, dadosParaSincronizar);
+            
+            if (resultadoSincronizacao.success) {
+              console.log('✅ Dados do profissional sincronizados com sucesso:', dadosParaSincronizar);
+            } else {
+              console.error('❌ Erro ao sincronizar profissional:', resultadoSincronizacao.error);
+              Alert.alert('Aviso', 'Perfil atualizado, mas não foi possível sincronizar com o cadastro de profissional. Erro: ' + (resultadoSincronizacao.error || 'Desconhecido'));
+            }
+          } else {
+            console.log('Usuário não é profissional ou verificação falhou');
           }
-        } catch (error) {
+        } catch (error: any) {
           // Se falhar ao atualizar o profissional, não bloqueia o sucesso da atualização do perfil
-          console.warn('Erro ao sincronizar nome do profissional:', error);
+          console.error('❌ Erro ao sincronizar dados do profissional:', error);
+          Alert.alert('Aviso', 'Perfil atualizado, mas houve um erro ao sincronizar com o cadastro de profissional.');
         }
         
         Alert.alert('Sucesso', 'Perfil atualizado com sucesso!');
@@ -463,10 +485,16 @@ export default function ProfileScreen() {
 
               <View style={styles.imageWrapper}>
                 <Animated.View style={{ transform: [{ scale: imageScaleAnim }] }}>
-                  <Image
-                    source={imagem ? { uri: imagem } : require('../assets/perfil.jpg')}
-                    style={styles.profileImage}
-                  />
+                  {imagem ? (
+                    <Image
+                      source={{ uri: imagem }}
+                      style={styles.profileImage}
+                    />
+                  ) : (
+                    <View style={styles.profileImageIcon}>
+                      <Ionicons name="person" size={60} color="#D97904" />
+                    </View>
+                  )}
                 </Animated.View>
                 <Animated.View style={{ transform: [{ scale: cameraScaleAnim }] }}>
                   <TouchableOpacity style={styles.cameraButton} onPress={escolherImagem}>
@@ -654,6 +682,24 @@ const styles = StyleSheet.create({
     borderRadius: 60,
     borderWidth: 4,
     borderColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  profileImageIcon: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 4,
+    borderColor: '#fff',
+    backgroundColor: '#f0f0f0',
+    justifyContent: 'center',
+    alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,

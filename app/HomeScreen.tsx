@@ -458,7 +458,7 @@ export default function HomeScreen() {
   };
 
   // Função que trata a seleção de uma opção do menu de perfil
-  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'services' | 'seed' | 'logout') => {
+  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'services' | 'logout') => {
     // Fecha o menu com animação
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
@@ -483,8 +483,6 @@ export default function HomeScreen() {
         router.push('/HistoryScreen');
       } else if (option === 'services') {
         router.push('/ServicesScreen');
-      } else if (option === 'seed') {
-        router.push('/SeedDataScreen');
       } else if (option === 'logout') {
         handleLogout();
       }
@@ -967,16 +965,6 @@ export default function HomeScreen() {
               >
                 <Ionicons name="construct-outline" size={20} color="#333" />
                 <Text style={styles.menuItemText}>Serviços</Text>
-              </TouchableOpacity>
-              
-              <View style={styles.menuDivider} />
-              
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => handleMenuOption('seed')}
-              >
-                <Ionicons name="leaf-outline" size={20} color="#4CAF50" />
-                <Text style={[styles.menuItemText, { color: '#4CAF50' }]}>Seed de Dados</Text>
               </TouchableOpacity>
               
               <View style={styles.menuDivider} />

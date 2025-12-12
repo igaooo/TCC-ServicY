@@ -169,10 +169,21 @@ export default function SearchResultsScreen() {
     }
     
     // Filtra por cidade se houver uma selecionada
+    // Normaliza espaços e compara case-insensitive para evitar problemas
     if (cidadeSelecionada) {
-      profissionaisFiltrados = profissionaisFiltrados.filter(prof => 
-        prof.cidade === cidadeSelecionada
-      );
+      const cidadeNormalizada = cidadeSelecionada.trim();
+      const totalAntes = profissionaisFiltrados.length;
+      profissionaisFiltrados = profissionaisFiltrados.filter(prof => {
+        const cidadeProf = (prof.cidade || '').trim();
+        // Compara ignorando maiúsculas/minúsculas e espaços
+        const match = cidadeProf.toLowerCase() === cidadeNormalizada.toLowerCase();
+        // Debug: log para profissionais sem cidade
+        if (!cidadeProf && match === false) {
+          console.log('Profissional sem cidade:', prof.nome, 'ID:', prof.id);
+        }
+        return match;
+      });
+      console.log(`Filtro de cidade: ${totalAntes} -> ${profissionaisFiltrados.length} profissionais (cidade: "${cidadeNormalizada}")`);
     }
     
     // Ordena por avaliação
@@ -337,31 +348,35 @@ export default function SearchResultsScreen() {
   };
 
   // Função helper para determinar qual serviço/categoria mostrar no card
+  // Prioriza categoria (nome do serviço) sobre especialidade (que pode conter descrições)
   const obterTextoExibicao = (item: any): string => {
-    // Se houver uma busca ativa, verifica se algum serviço corresponde
-    if (busca.trim()) {
-      const termoBusca = busca.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const servicos = Array.isArray(item.servicos) ? item.servicos : [];
-      
-      // Encontra serviços que correspondem à busca
-      const servicosCorrespondentes = servicos.filter((servico: string) => {
-        const servicoNormalizado = (servico || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        return servicoNormalizado.includes(termoBusca);
-      });
-      
-      // Se encontrou serviços correspondentes, mostra eles (ou o primeiro se houver múltiplos)
-      if (servicosCorrespondentes.length > 0) {
-        // Se houver múltiplos, mostra todos separados por vírgula (máximo 2 para não ficar muito longo)
-        return servicosCorrespondentes.slice(0, 2).join(', ');
-      }
+    // Prioriza categoria porque ela contém o nome do serviço (ex: "Eletricista")
+    // A especialidade pode conter descrições longas (ex: "Manutenção Elétrica Industrial")
+    if (item.categoria) {
+      const categoria = item.categoria;
+      // Capitaliza a primeira letra
+      return categoria.charAt(0).toUpperCase() + categoria.slice(1);
     }
     
-    // Caso contrário, mostra categoria, especialidade ou serviços (se houver)
-    if (item.categoria) return item.categoria;
-    if (item.especialidade) return item.especialidade;
+    // Se não houver categoria, verifica se especialidade é um nome simples (1-2 palavras)
+    // Se for muito longa (mais de 2 palavras), provavelmente é uma descrição, então ignora
+    if (item.especialidade) {
+      const especialidade = item.especialidade.trim();
+      const palavras = especialidade.split(/\s+/).length;
+      
+      // Se especialidade tem 2 palavras ou menos, provavelmente é um nome de serviço válido
+      // Se tiver mais, provavelmente é uma descrição e não deve ser usada
+      if (palavras <= 2) {
+        return especialidade;
+      }
+      // Se for muito longa, não usa (vai para o fallback)
+    }
+    
+    // Fallback: se não houver categoria nem especialidade válida, tenta usar serviços
     if (Array.isArray(item.servicos) && item.servicos.length > 0) {
       return item.servicos[0];
     }
+    
     return 'Profissional';
   };
 

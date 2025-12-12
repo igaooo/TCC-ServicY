@@ -438,10 +438,13 @@ export const useProfissionais = () => {
     }
 
     try {
+      console.log('Atualizando profissional:', { id, dados });
       // Atualiza apenas os campos fornecidos (merge parcial)
       await updateDoc(doc(db, 'profissionais', id), dados);
+      console.log('✅ Profissional atualizado com sucesso:', id);
       return { success: true };
     } catch (error: any) {
+      console.error('❌ Erro ao atualizar profissional:', error);
       return { success: false, error: error.message || 'Erro ao atualizar profissional' };
     }
   };
