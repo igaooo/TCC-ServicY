@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { initializeAuth, getAuth, getReactNativePersistence, Auth } from 'firebase/auth';
+import { initializeAuth, getAuth, Auth } from 'firebase/auth';
 import { initializeFirestore, getFirestore, Firestore } from 'firebase/firestore';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { FIREBASE_CONFIG } from './firebase-init';
 
@@ -85,7 +84,7 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
             }
           }
         } catch (error: any) {
-          console.warn('⚠️ Erro ao inicializar Firestore:', error.message);
+          console.warn(' Erro ao inicializar Firestore:', error.message);
           
           // Tentar novamente após um delay
           if (retryCount < MAX_RETRIES) {
@@ -96,15 +95,13 @@ export const FirebaseProvider: React.FC<FirebaseProviderProps> = ({ children }) 
           }
         }
 
-        // Inicializar Auth com AsyncStorage para persistência no React Native
+        // Inicializar Auth (persistência automática no React Native)
         let authInstance: Auth | null = null;
         try {
-          // Tenta usar initializeAuth com AsyncStorage para React Native
+          // Tenta usar initializeAuth (persistência é automática no React Native)
           try {
-            authInstance = initializeAuth(appInstance, {
-              persistence: getReactNativePersistence(AsyncStorage),
-            });
-            console.log('✅ Firebase Auth inicializado com initializeAuth + AsyncStorage');
+            authInstance = initializeAuth(appInstance);
+            console.log('✅ Firebase Auth inicializado com initializeAuth');
           } catch (initError: any) {
             // Se já foi inicializado, usa getAuth
             if (initError.message?.includes('already been initialized') ||
