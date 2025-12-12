@@ -93,7 +93,7 @@ export default function ProfileScreen() {
     setCarregandoPerfil(true);
 
     try {
-      console.log('🔍 Iniciando busca do perfil para:', currentUserId);
+      console.log('Iniciando busca do perfil para:', currentUserId);
       
       // Adiciona timeout na busca do perfil (10 segundos)
       const timeoutPromise = new Promise((_, reject) => 
@@ -124,7 +124,7 @@ export default function ProfileScreen() {
         setImagem(imagemPerfil);
         
         // Debug: verifica se os valores foram definidos
-        console.log('📋 Perfil carregado:', {
+        console.log('Perfil carregado:', {
           nome: nomePerfil,
           telefone: telefonePerfil,
           cidade: cidadePerfil,
@@ -136,7 +136,7 @@ export default function ProfileScreen() {
         ultimoUserIdCarregadoRef.current = currentUserId;
       } else {
         // Fallback: usa dados do Firebase Auth se não encontrar perfil
-        console.log('ℹ️ Perfil não encontrado no Firestore, usando dados do Auth');
+        console.log('Perfil não encontrado no Firestore, usando dados do Auth');
         if (user) {
           setNome(user.displayName || user.email?.split('@')[0] || 'Usuário');
           setCelular('');
@@ -147,7 +147,7 @@ export default function ProfileScreen() {
         }
       }
     } catch (error: any) {
-      console.error('❌ Erro ao carregar perfil:', error.message);
+      console.error('Erro ao carregar perfil:', error.message);
       // Fallback: usa dados do Firebase Auth em caso de erro
       if (user) {
         setNome(user.displayName || user.email?.split('@')[0] || 'Usuário');
@@ -289,7 +289,7 @@ export default function ProfileScreen() {
       }
 
       // Debug: verificar dados antes de salvar
-      console.log('💾 Salvando perfil com dados:', dadosAtualizacao);
+      console.log('Salvando perfil com dados:', dadosAtualizacao);
 
       // Atualiza o perfil no Firestore
       const resultado = await atualizarPerfilUsuario(user.uid, dadosAtualizacao);

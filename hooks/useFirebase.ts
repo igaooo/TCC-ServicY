@@ -722,7 +722,7 @@ export const useUsuarios = () => {
       }
       
       // Debug: logs para desenvolvimento
-      console.log('🔥 Salvando no Firestore:', {
+      console.log('Salvando no Firestore:', {
         userId,
         dadosParaSalvar,
         documentoExiste: docSnap.exists()
@@ -731,14 +731,14 @@ export const useUsuarios = () => {
       if (docSnap.exists()) {
         // Documento existe: atualiza apenas campos fornecidos (merge parcial)
         await updateDoc(docRef, dadosParaSalvar);
-        console.log('✅ Documento atualizado com sucesso');
+        console.log('Documento atualizado com sucesso');
       } else {
         // Documento não existe: cria novo documento
         await setDoc(docRef, {
           ...dadosParaSalvar,
           criadoEm: new Date() // Adiciona timestamp de criação
         });
-        console.log('✅ Documento criado com sucesso');
+        console.log('Documento criado com sucesso');
       }
       
       // Verificação pós-salvamento (debug)
@@ -746,7 +746,7 @@ export const useUsuarios = () => {
       const docVerificacao = await getDoc(docRef);
       if (docVerificacao.exists()) {
         const dadosSalvos = docVerificacao.data();
-        console.log('✅ Dados salvos verificados:', {
+        console.log('Dados salvos verificados:', {
           cidade: dadosSalvos.cidade,
           estado: dadosSalvos.estado
         });
@@ -754,7 +754,7 @@ export const useUsuarios = () => {
       
       return { success: true };
     } catch (error: any) {
-      console.error('❌ Erro ao atualizar perfil:', error);
+      console.error('Erro ao atualizar perfil:', error);
       return { success: false, error: error.message || 'Erro ao atualizar perfil' };
     } finally {
       setLoading(false);
@@ -870,15 +870,15 @@ export const useSolicitacoes = () => {
         status: 'pendente', // Status inicial: aguardando aprovação do profissional
         criadoEm: new Date()
       };
-      console.log('💾 Salvando solicitação no Firebase:', dadosParaSalvar);
+      console.log('Salvando solicitação no Firebase:', dadosParaSalvar);
       
       // Adiciona documento na coleção 'solicitacoes'
       // Firestore gera ID automaticamente
       const docRef = await addDoc(collection(db, 'solicitacoes'), dadosParaSalvar);
-      console.log('✅ Solicitação criada com sucesso! ID:', docRef.id, 'ProfissionalId:', dadosSolicitacao.profissionalId);
+      console.log('Solicitação criada com sucesso! ID:', docRef.id, 'ProfissionalId:', dadosSolicitacao.profissionalId);
       return { success: true, id: docRef.id };
     } catch (error: any) {
-      console.error('❌ Erro ao criar solicitação:', error);
+      console.error('Erro ao criar solicitação:', error);
       return { success: false, error: error.message || 'Erro ao criar solicitação' };
     } finally {
       setLoading(false);
@@ -932,10 +932,10 @@ export const useSolicitacoes = () => {
         return dataB.getTime() - dataA.getTime();
       });
       
-      console.log('📥 Solicitações do usuário encontradas:', dados.length);
+      console.log('Solicitações do usuário encontradas:', dados.length);
       return { success: true, data: dados };
     } catch (error: any) {
-      console.error('❌ Erro ao buscar solicitações do usuário:', error);
+      console.error('Erro ao buscar solicitações do usuário:', error);
       return { success: false, error: error.message || 'Erro ao buscar solicitações' };
     }
   };

@@ -215,7 +215,7 @@ export default function HomeScreen() {
         setCarregandoSolicitacoes(false);
       },
       (error) => {
-        console.error('❌ Erro no listener de solicitações:', error);
+        console.error('Erro no listener de solicitações:', error);
         setCarregandoSolicitacoes(false);
         // Em caso de erro, tenta buscar uma vez usando a função antiga
         buscarSolicitacoesProfissional(profissionalId).then(resultado => {

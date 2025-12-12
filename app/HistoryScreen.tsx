@@ -281,18 +281,18 @@ export default function HistoryScreen() {
       }
       
       setCarregando(true);
-      console.log('🔄 Iniciando carregamento de serviços...');
+      console.log('Iniciando carregamento de serviços...');
       try {
         // 1. Garante que os profissionais estão carregados primeiro
-        console.log('📋 Carregando profissionais...');
+        console.log('Carregando profissionais...');
         const resultadoProfissionais = await buscarProfissionais();
         const profissionaisLista = resultadoProfissionais.success && resultadoProfissionais.data ? resultadoProfissionais.data : profissionais;
-        console.log('✅ Profissionais carregados:', profissionaisLista.length);
+        console.log('Profissionais carregados:', profissionaisLista.length);
         
         // 2. Busca solicitações do usuário (serviços solicitados)
-        console.log('📥 Buscando serviços solicitados...');
+        console.log('Buscando serviços solicitados...');
         const resultadoSolicitados = await buscarSolicitacoesUsuario(user.uid);
-        console.log('✅ Serviços solicitados encontrados:', resultadoSolicitados.success ? (resultadoSolicitados.data?.length || 0) : 0);
+        console.log('Serviços solicitados encontrados:', resultadoSolicitados.success ? (resultadoSolicitados.data?.length || 0) : 0);
         
         if (resultadoSolicitados.success && resultadoSolicitados.data) {
           // Converte solicitações para o formato esperado
@@ -345,7 +345,7 @@ export default function HistoryScreen() {
         // 3. Verifica se o usuário é profissional e busca suas solicitações recebidas
         console.log('👷 Verificando se é profissional...');
         const resultadoProfissional = await verificarSeEhProfissional(user.uid);
-        console.log('✅ É profissional?', resultadoProfissional.isProfessional);
+          console.log('É profissional?', resultadoProfissional.isProfessional);
         
         if (resultadoProfissional.success && resultadoProfissional.isProfessional && resultadoProfissional.profissional) {
           const profissionalId = resultadoProfissional.profissional.id;
@@ -353,7 +353,7 @@ export default function HistoryScreen() {
           
           // Busca todas as solicitações do profissional (não apenas pendentes)
           const resultadoPrestados = await buscarSolicitacoesProfissional(profissionalId, false);
-          console.log('✅ Serviços prestados encontrados:', resultadoPrestados.success ? (resultadoPrestados.data?.length || 0) : 0);
+          console.log('Serviços prestados encontrados:', resultadoPrestados.success ? (resultadoPrestados.data?.length || 0) : 0);
           
           if (resultadoPrestados.success && resultadoPrestados.data && resultadoPrestados.data.length > 0) {
             // Para cada solicitação, busca os dados do usuário/cliente
@@ -411,11 +411,11 @@ export default function HistoryScreen() {
           setServicosPrestados([]);
         }
       } catch (error) {
-        console.error('❌ Erro ao carregar serviços:', error);
+        console.error('Erro ao carregar serviços:', error);
         setServicosSolicitados([]);
         setServicosPrestados([]);
       } finally {
-        console.log('✅ Carregamento finalizado');
+        console.log('Carregamento finalizado');
         setCarregando(false);
       }
     };
@@ -603,7 +603,7 @@ export default function HistoryScreen() {
         if (perfilResult.success && perfilResult.data) {
           dadosUsuarioCompletos = perfilResult.data;
         } else {
-          console.log('⚠️ Perfil não encontrado ou erro:', perfilResult.error);
+          console.log('Perfil não encontrado ou erro:', perfilResult.error);
         }
       } catch (error) {
         console.warn('Erro ao buscar perfil do usuário no modal:', error);
@@ -638,7 +638,7 @@ export default function HistoryScreen() {
     };
     
     // Debug: verificar dados
-    console.log('🔍 Dados do cliente no modal:', {
+    console.log('Dados do cliente no modal:', {
       'servico completo': servicoData,
       nome: cliente.nome,
       telefone: cliente.telefone,

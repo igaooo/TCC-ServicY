@@ -61,11 +61,11 @@ export default function SearchResultsScreen() {
     const carregarProfissionais = async () => {
       // Sempre busca todos os profissionais primeiro
       // O filtro será feito localmente no useMemo
-      console.log('🔍 Carregando profissionais do Firebase...');
+      console.log('Carregando profissionais do Firebase...');
       const resultado = await buscarProfissionais(undefined, 100); // Busca até 100 profissionais
-      console.log('✅ Profissionais carregados:', resultado.data?.length || 0);
+      console.log('Profissionais carregados:', resultado.data?.length || 0);
       if (resultado.data && resultado.data.length > 0) {
-        console.log('📋 Primeiro profissional:', resultado.data[0]);
+        console.log('Primeiro profissional:', resultado.data[0]);
       }
     };
     carregarProfissionais();
@@ -133,7 +133,7 @@ export default function SearchResultsScreen() {
   const profissionaisOrdenados = useMemo(() => {
     let profissionaisFiltrados = [...profissionaisParaUsar];
     
-    console.log('🔍 Filtrando profissionais:', {
+    console.log('Filtrando profissionais:', {
       total: profissionaisParaUsar.length,
       busca: busca.trim(),
       profissionaisFiltradosInicial: profissionaisFiltrados.length
@@ -159,7 +159,7 @@ export default function SearchResultsScreen() {
                temServicoMatch;
         
         if (match) {
-          console.log('✅ Match encontrado:', prof.nome, { nome, especialidade, categoria, servicos, termoBusca });
+          console.log('Match encontrado:', prof.nome, { nome, especialidade, categoria, servicos, termoBusca });
         }
         
         return match;

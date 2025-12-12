@@ -330,8 +330,8 @@ export default function RequestContactScreen() {
               <Text style={styles.profissao}>{profissional.especialidade}</Text>
               <View style={styles.ratingContainer}>
                 <Text style={styles.estrelas}>
-                  {Array.from({ length: Math.floor(profissional.nota) }).map((_, i) => '⭐').join('')}
-                  {profissional.nota % 1 >= 0.5 && Math.floor(profissional.nota) < 5 ? '⭐' : ''}
+                  {Array.from({ length: Math.floor(profissional.nota) }).map((_, i) => '*').join('')}
+                  {profissional.nota % 1 >= 0.5 && Math.floor(profissional.nota) < 5 ? '*' : ''}
                 </Text>
                 <Text style={styles.ratingText}>{profissional.nota.toFixed(1)}</Text>
               </View>

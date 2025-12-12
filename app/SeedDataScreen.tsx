@@ -296,7 +296,7 @@ export default function SeedDataScreen() {
     }
 
     Alert.alert(
-      '⚠️ Confirmar Limpeza',
+      'Confirmar Limpeza',
       'Deseja realmente deletar TODOS os profissionais do banco de dados? Esta ação não pode ser desfeita!',
       [
         { text: 'Cancelar', style: 'cancel' },
@@ -360,7 +360,7 @@ export default function SeedDataScreen() {
               
               Alert.alert(
                 'Limpeza Concluída!',
-                `✅ Deletados: ${deletados}\n❌ Erros: ${erros}\n📦 Total: ${total}`,
+                `Deletados: ${deletados}\nErros: ${erros}\nTotal: ${total}`,
                 [{ text: 'OK' }]
               );
             } catch (error: any) {
@@ -472,7 +472,7 @@ export default function SeedDataScreen() {
             
             Alert.alert(
               'Seed Concluído!',
-              `✅ Sucessos: ${sucessos}\n❌ Erros: ${erros}\n📦 Total: ${profissionais.length}\n⭐ Avaliações criadas: ${avaliacoesCriadas}`,
+              `Sucessos: ${sucessos}\nErros: ${erros}\nTotal: ${profissionais.length}\nAvaliações criadas: ${avaliacoesCriadas}`,
               [{ text: 'OK' }]
             );
           }
@@ -520,7 +520,7 @@ export default function SeedDataScreen() {
             <Text style={styles.progressText}>{progress}</Text>
             {loading && (
               <Text style={styles.resultsText}>
-                ✅ Sucessos: {results.success} | ❌ Erros: {results.error}
+                Sucessos: {results.success} | Erros: {results.error}
               </Text>
             )}
           </View>
@@ -537,7 +537,7 @@ export default function SeedDataScreen() {
               style={styles.button}
               onPress={seedProfissionais}
             >
-              <Text style={styles.buttonText}>🚀 Iniciar Seed</Text>
+              <Text style={styles.buttonText}>Iniciar Seed</Text>
             </TouchableOpacity>
           </>
         )}
@@ -552,7 +552,7 @@ export default function SeedDataScreen() {
         )}
 
         <View style={styles.warningBox}>
-          <Text style={styles.warningTitle}>⚠️ Aviso</Text>
+          <Text style={styles.warningTitle}>Aviso</Text>
           <Text style={styles.warningText}>
             Este processo irá adicionar novos profissionais ao banco de dados.
             Execute apenas uma vez para evitar duplicatas.

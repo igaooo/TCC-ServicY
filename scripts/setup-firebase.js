@@ -14,10 +14,10 @@ const rl = readline.createInterface({
   output: process.stdout
 });
 
-console.log('🔥 Configuração do Firebase - ServicY\n');
+console.log('Configuração do Firebase - ServicY\n');
 
-console.log('📋 Este script irá te ajudar a configurar o Firebase.');
-console.log('⚠️  Certifique-se de ter criado um projeto no Firebase Console primeiro.\n');
+console.log('Este script irá te ajudar a configurar o Firebase.');
+console.log('Certifique-se de ter criado um projeto no Firebase Console primeiro.\n');
 
 const questions = [
   {
@@ -67,7 +67,7 @@ function askQuestion(index) {
       config[question.key] = answer.trim();
       askQuestion(index + 1);
     } else {
-      console.log('❌ Valor inválido. Tente novamente.\n');
+      console.log('Valor inválido. Tente novamente.\n');
       askQuestion(index);
     }
   });
@@ -110,15 +110,15 @@ export const FIRESTORE_CONFIG = {
   
   try {
     fs.writeFileSync(configPath, configContent);
-    console.log('\n✅ Arquivo de configuração criado com sucesso!');
-    console.log('📁 Localização: config/environment.ts');
-    console.log('\n🚀 Próximos passos:');
+    console.log('\nArquivo de configuração criado com sucesso!');
+    console.log('Localização: config/environment.ts');
+    console.log('\nPróximos passos:');
     console.log('1. Reinicie o Expo Go');
     console.log('2. Execute: npx expo start --clear');
     console.log('3. Teste o registro novamente');
-    console.log('\n⚠️  Lembre-se: Este arquivo está protegido pelo .gitignore');
+    console.log('\nLembre-se: Este arquivo está protegido pelo .gitignore');
   } catch (error) {
-    console.error('❌ Erro ao criar arquivo:', error.message);
+    console.error('Erro ao criar arquivo:', error.message);
   }
   
   rl.close();
@@ -127,11 +127,11 @@ export const FIRESTORE_CONFIG = {
 // Verificar se o arquivo já existe
 const configPath = path.join(__dirname, '..', 'config', 'environment.ts');
 if (fs.existsSync(configPath)) {
-  rl.question('⚠️  O arquivo config/environment.ts já existe. Deseja sobrescrever? (s/n): ', (answer) => {
+  rl.question('O arquivo config/environment.ts já existe. Deseja sobrescrever? (s/n): ', (answer) => {
     if (answer.toLowerCase() === 's' || answer.toLowerCase() === 'sim') {
       askQuestion(0);
     } else {
-      console.log('❌ Configuração cancelada.');
+      console.log('Configuração cancelada.');
       rl.close();
     }
   });
