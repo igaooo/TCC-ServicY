@@ -86,6 +86,65 @@ service cloud.firestore {
       // Apenas usuários autenticados podem escrever (para admins futuramente)
       allow write: if isAuthenticated();
     }
+
+    // Conversas - apenas participantes podem ler/escrever
+    match /conversas/{conversaId} {
+      // Permite ler se é um dos participantes
+      // Para queries: permite se autenticado (a query where já filtra por usuarioId/profissionalId)
+      // Para get: verifica se é participante do documento
+      allow get: if isAuthenticated() && (
+        request.auth.uid == resource.data.usuarioId ||
+        request.auth.uid == resource.data.profissionalId
+      );
+      
+      // Para list queries: permite se autenticado (a query where já filtra)
+      allow list: if isAuthenticated();
+      
+      // Permite criar se é um dos participantes
+      allow create: if isAuthenticated() && (
+        request.auth.uid == request.resource.data.usuarioId ||
+        request.auth.uid == request.resource.data.profissionalId
+      );
+      
+      // Permite atualizar se é um dos participantes
+      allow update: if isAuthenticated() && (
+        request.auth.uid == resource.data.usuarioId ||
+        request.auth.uid == resource.data.profissionalId
+      );
+    }
+
+    // Mensagens - apenas participantes da conversa podem ler/escrever
+    match /mensagens/{mensagemId} {
+      // Helper para verificar se usuário é participante da conversa (para read/update)
+      function isParticipanteConversa() {
+        return resource.data.conversaId != null &&
+               exists(/databases/$(database)/documents/conversas/$(resource.data.conversaId)) &&
+               (get(/databases/$(database)/documents/conversas/$(resource.data.conversaId)).data.usuarioId == request.auth.uid ||
+                get(/databases/$(database)/documents/conversas/$(resource.data.conversaId)).data.profissionalId == request.auth.uid);
+      }
+      
+      // Helper para verificar se pode criar mensagem
+      function podeCriarMensagem() {
+        return request.resource.data.conversaId != null &&
+               request.resource.data.remetenteId == request.auth.uid &&
+               exists(/databases/$(database)/documents/conversas/$(request.resource.data.conversaId)) &&
+               (get(/databases/$(database)/documents/conversas/$(request.resource.data.conversaId)).data.usuarioId == request.auth.uid ||
+                get(/databases/$(database)/documents/conversas/$(request.resource.data.conversaId)).data.profissionalId == request.auth.uid);
+      }
+      
+      // Permite ler se é participante da conversa
+      // Para queries: permite se autenticado (a query where já filtra por conversaId)
+      allow get: if isAuthenticated() && isParticipanteConversa();
+      allow list: if isAuthenticated();
+      
+      // Permite criar se é participante e está enviando como ele mesmo
+      allow create: if isAuthenticated() && podeCriarMensagem();
+      
+      // Permite atualizar apenas para marcar como lida
+      allow update: if isAuthenticated() && isParticipanteConversa() &&
+        request.resource.data.diff(resource.data).unchangedKeys().hasAll(['conversaId', 'remetenteId', 'texto', 'criadoEm']) &&
+        request.resource.data.lida == true;
+    }
   }
 }
 

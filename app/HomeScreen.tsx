@@ -18,9 +18,10 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
-import { useAuth, useProfissionais, useUsuarios, useSolicitacoes } from '../hooks/useFirebase';
+import { useAuth, useProfissionais, useUsuarios, useSolicitacoes, useMensagens } from '../hooks/useFirebase';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { useNotificacoes } from '../hooks/useNotificacoes';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -33,6 +34,7 @@ export default function HomeScreen() {
   const { profissionais, buscarProfissionais, loading: profissionaisLoading, verificarSeEhProfissional } = useProfissionais();
   const { buscarPerfilUsuario } = useUsuarios();
   const { buscarSolicitacoesProfissional, atualizarStatusSolicitacao } = useSolicitacoes();
+  const { iniciarListener, pararListener } = useNotificacoes();
   
   // Estado para o termo de busca digitado pelo usuário
   const [termoPesquisa, setTermoPesquisa] = useState('');
@@ -117,6 +119,19 @@ export default function HomeScreen() {
         email: user.email || ''
       });
     }
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Inicia listener de notificações para novas mensagens
+  useEffect(() => {
+    if (!user?.uid) {
+      pararListener();
+      return;
+    }
+
+    const cleanup = iniciarListener();
+    return () => {
+      if (cleanup) cleanup();
+    };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Verifica se o usuário é profissional e busca o ID do profissional
@@ -458,7 +473,7 @@ export default function HomeScreen() {
   };
 
   // Função que trata a seleção de uma opção do menu de perfil
-  const handleMenuOption = (option: 'profile' | 'results' | 'history' | 'services' | 'logout') => {
+  const handleMenuOption = (option: 'profile' | 'history' | 'services' | 'dashboard' | 'chats' | 'map' | 'logout') => {
     // Fecha o menu com animação
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
@@ -477,12 +492,16 @@ export default function HomeScreen() {
       // Navega para a tela correspondente ou executa ação
       if (option === 'profile') {
         router.push('/ProfileScreen');
-      } else if (option === 'results') {
-        router.push('/ResultsScreen');
       } else if (option === 'history') {
         router.push('/HistoryScreen');
       } else if (option === 'services') {
         router.push('/ServicesScreen');
+      } else if (option === 'dashboard') {
+        router.push('/DashboardScreen');
+      } else if (option === 'chats') {
+        router.push('/ChatListScreen');
+      } else if (option === 'map') {
+        router.push('/MapScreen');
       } else if (option === 'logout') {
         handleLogout();
       }
@@ -573,6 +592,9 @@ export default function HomeScreen() {
   // Função interna que aprova a solicitação no Firebase
   const handleAprovarSolicitacaoInterno = async (solicitacaoId: string) => {
     try {
+      // Busca dados da solicitação para criar conversa
+      const solicitacao = solicitacoesPendentes.find(s => s.id === solicitacaoId);
+      
       // Atualiza o status no Firebase
       const resultado = await atualizarStatusSolicitacao(solicitacaoId, 'aceita');
       if (!resultado.success) {
@@ -580,10 +602,24 @@ export default function HomeScreen() {
         return;
       }
 
+      // Cria conversa automaticamente quando aprova solicitação
+      if (solicitacao && user?.uid) {
+        try {
+          await criarOuObterConversa(
+            solicitacao.usuarioId,
+            user.uid,
+            solicitacaoId
+          );
+        } catch (error) {
+          console.warn('Erro ao criar conversa:', error);
+          // Não bloqueia a aprovação se criar conversa falhar
+        }
+      }
+
       // Remove a solicitação da lista local após sucesso
       setSolicitacoesPendentes(prev => prev.filter(s => s.id !== solicitacaoId));
 
-      Alert.alert('Sucesso', 'Solicitação aprovada com sucesso!');
+      Alert.alert('Sucesso', 'Solicitação aprovada com sucesso! Você pode conversar com o cliente agora.');
     } catch (error: any) {
       Alert.alert('Erro', 'Erro ao aprovar solicitação: ' + error.message);
     }
@@ -938,16 +974,6 @@ export default function HomeScreen() {
               </TouchableOpacity>
               
               <View style={styles.menuDivider} />
-              
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={() => handleMenuOption('results')}
-              >
-                <Ionicons name="stats-chart-outline" size={20} color="#333" />
-                <Text style={styles.menuItemText}>Resultados</Text>
-              </TouchableOpacity>
-
-              <View style={styles.menuDivider} />
 
               <TouchableOpacity
                 style={styles.menuItem}
@@ -965,6 +991,34 @@ export default function HomeScreen() {
               >
                 <Ionicons name="construct-outline" size={20} color="#333" />
                 <Text style={styles.menuItemText}>Serviços</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('dashboard')}
+              >
+                <Ionicons name="stats-chart-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Dashboard</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('chats')}
+              >
+                <Ionicons name="chatbubbles-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Conversas</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('map')}
+              >
+                <Ionicons name="map-outline" size={20} color="#333" />
+                <Text style={styles.menuItemText}>Mapa</Text>
               </TouchableOpacity>
               
               <View style={styles.menuDivider} />

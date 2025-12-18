@@ -3,6 +3,11 @@
     "name": "ServicY",
     "slug": "ServicY",
     "version": "1.0.0",
+    "extra": {
+      "eas": {
+        "projectId": "servicy-app"
+      }
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "servicy",

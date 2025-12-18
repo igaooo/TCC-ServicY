@@ -39,7 +39,9 @@ import {
   getDoc, 
   setDoc, 
   updateDoc,
-  deleteDoc
+  deleteDoc,
+  onSnapshot,
+  serverTimestamp
 } from 'firebase/firestore';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 
@@ -315,6 +317,97 @@ export const useProfissionais = () => {
    * const result = await buscarProfissionais('Eletricista', 10);
    * // Retorna top 10 eletricistas ordenados por avaliação
    */
+  /**
+   * Busca profissionais por distância (raio em km)
+   * 
+   * @param coordenadasUsuario - Coordenadas do usuário
+   * @param raioKm - Raio de busca em quilômetros
+   * @param categoria - Categoria opcional para filtrar
+   * @returns { success: boolean, data?: any[], error?: string }
+   */
+  const buscarProfissionaisPorDistancia = useCallback(async (
+    coordenadasUsuario: { latitude: number; longitude: number },
+    raioKm: number = 10,
+    categoria?: string
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Busca todos os profissionais (ou filtrados por categoria)
+      let q;
+      if (categoria) {
+        q = query(
+          collection(db, 'profissionais'),
+          where('categoria', '==', categoria.toLowerCase()),
+          where('disponivel', '==', true)
+        );
+      } else {
+        q = query(
+          collection(db, 'profissionais'),
+          where('disponivel', '==', true)
+        );
+      }
+
+      const querySnapshot = await getDocs(q);
+      const profissionais: any[] = [];
+
+      // Filtra por distância
+      querySnapshot.docs.forEach(doc => {
+        const data = doc.data();
+        
+        // Verifica se tem coordenadas
+        if (data.latitude && data.longitude) {
+          const distancia = calcularDistancia(
+            coordenadasUsuario,
+            { latitude: data.latitude, longitude: data.longitude }
+          );
+
+          if (distancia <= raioKm) {
+            profissionais.push({
+              id: doc.id,
+              ...data,
+              distancia: Math.round(distancia * 10) / 10, // Arredonda para 1 casa decimal
+              criadoEm: data.criadoEm?.toDate ? data.criadoEm.toDate() : new Date(),
+              atualizadoEm: data.atualizadoEm?.toDate ? data.atualizadoEm.toDate() : new Date(),
+            });
+          }
+        }
+      });
+
+      // Ordena por distância (mais próximo primeiro)
+      profissionais.sort((a, b) => a.distancia - b.distancia);
+
+      return { success: true, data: profissionais };
+    } catch (error: any) {
+      console.error('Erro ao buscar profissionais por distância:', error);
+      return { success: false, error: error.message || 'Erro ao buscar profissionais' };
+    } finally {
+      setLoading(false);
+    }
+  }, [db]);
+
+  /**
+   * Calcula distância entre dois pontos (função auxiliar)
+   */
+  const calcularDistancia = (
+    ponto1: { latitude: number; longitude: number },
+    ponto2: { latitude: number; longitude: number }
+  ): number => {
+    const R = 6371; // Raio da Terra em km
+    const dLat = (ponto2.latitude - ponto1.latitude) * Math.PI / 180;
+    const dLon = (ponto2.longitude - ponto1.longitude) * Math.PI / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(ponto1.latitude * Math.PI / 180) *
+      Math.cos(ponto2.latitude * Math.PI / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  };
+
   const buscarProfissionais = useCallback(async (categoria?: string, limite?: number) => {
     // Previne múltiplas execuções simultâneas
     // Se já está buscando, retorna lista vazia sem fazer nova busca
@@ -535,6 +628,7 @@ export const useProfissionais = () => {
     profissionais,
     loading,
     buscarProfissionais,
+    buscarProfissionaisPorDistancia,
     buscarCidadesDisponiveis,
     adicionarProfissional,
     atualizarProfissional,
@@ -1236,5 +1330,506 @@ export const useAvaliacoes = () => {
     loading,
     criarAvaliacao,
     buscarAvaliacoesProfissional
+  };
+};
+
+/**
+ * Hook useMensagens - Gerenciamento de Mensagens/Chat
+ * 
+ * Gerencia mensagens em tempo real entre clientes e profissionais:
+ * - Enviar mensagem
+ * - Buscar mensagens de uma conversa
+ * - Listener em tempo real para novas mensagens
+ * - Listar conversas do usuário
+ * - Marcar mensagens como lidas
+ * 
+ * Estrutura de dados:
+ * - Coleção 'conversas/': Metadados das conversas
+ * - Coleção 'mensagens/': Mensagens individuais
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - enviarMensagem: Envia nova mensagem
+ * - buscarMensagens: Busca mensagens de uma conversa (com listener)
+ * - criarOuObterConversa: Cria ou obtém conversa entre dois usuários
+ * - buscarConversas: Lista conversas do usuário
+ * - buscarConversasTempoReal: Listener em tempo real para conversas
+ * - marcarComoLida: Marca mensagens como lidas
+ * 
+ * @example
+ * const { enviarMensagem, buscarMensagens } = useMensagens();
+ * 
+ * // Enviar mensagem
+ * await enviarMensagem('conv123', user.uid, 'Olá!');
+ * 
+ * // Buscar mensagens com listener
+ * const unsubscribe = buscarMensagens('conv123', (mensagens) => {
+ *   setMensagens(mensagens);
+ * });
+ */
+export const useMensagens = () => {
+  const { db } = useFirebaseContext();
+  const [loading, setLoading] = useState(false);
+
+  /**
+   * Cria ou obtém ID de conversa entre dois usuários
+   * 
+   * Cria uma conversa única baseada nos IDs dos participantes.
+   * Se já existir, retorna o ID existente.
+   * 
+   * @param usuarioId - ID do cliente
+   * @param profissionalId - ID do profissional
+   * @param solicitacaoId - ID da solicitação relacionada (opcional)
+   * @returns { success: boolean, conversaId?: string, error?: string }
+   */
+  const criarOuObterConversa = async (
+    usuarioId: string,
+    profissionalId: string,
+    solicitacaoId?: string
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Cria ID único baseado nos participantes (ordem alfabética para consistência)
+      const participantes = [usuarioId, profissionalId].sort();
+      const conversaId = `${participantes[0]}_${participantes[1]}`;
+
+      // Verifica se conversa já existe
+      const conversaRef = doc(db, 'conversas', conversaId);
+      const conversaDoc = await getDoc(conversaRef);
+
+      if (!conversaDoc.exists()) {
+        // Cria nova conversa
+        await setDoc(conversaRef, {
+          id: conversaId,
+          usuarioId,
+          profissionalId,
+          solicitacaoId: solicitacaoId || '',
+          ultimaMensagem: '',
+          ultimaMensagemData: serverTimestamp(),
+          criadoEm: serverTimestamp(),
+          atualizadoEm: serverTimestamp(),
+        });
+      } else if (solicitacaoId && !conversaDoc.data().solicitacaoId) {
+        // Atualiza solicitacaoId se não existir
+        await updateDoc(conversaRef, {
+          solicitacaoId,
+          atualizadoEm: serverTimestamp(),
+        });
+      }
+
+      return { success: true, conversaId };
+    } catch (error: any) {
+      console.error('Erro ao criar/obter conversa:', error);
+      return { success: false, error: error.message || 'Erro ao criar conversa' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Envia uma mensagem em uma conversa
+   * 
+   * @param conversaId - ID da conversa
+   * @param remetenteId - ID do usuário que está enviando
+   * @param texto - Texto da mensagem (opcional se houver anexo)
+   * @param tipo - Tipo da mensagem: 'texto', 'imagem', 'audio', 'arquivo'
+   * @param anexoUrl - URL do anexo (imagem, áudio ou arquivo)
+   * @param anexoNome - Nome do arquivo anexo
+   * @returns { success: boolean, id?: string, error?: string }
+   */
+  const enviarMensagem = async (
+    conversaId: string,
+    remetenteId: string,
+    texto: string = '',
+    tipo: 'texto' | 'imagem' | 'audio' | 'arquivo' = 'texto',
+    anexoUrl?: string,
+    anexoNome?: string
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (tipo === 'texto' && !texto.trim()) {
+      return { success: false, error: 'Mensagem não pode estar vazia' };
+    }
+
+    if ((tipo === 'imagem' || tipo === 'audio' || tipo === 'arquivo') && !anexoUrl) {
+      return { success: false, error: 'Anexo é obrigatório para este tipo de mensagem' };
+    }
+
+    setLoading(true);
+    try {
+      // Prepara preview da última mensagem
+      let previewMensagem = '';
+      if (tipo === 'texto') {
+        previewMensagem = texto.trim();
+      } else if (tipo === 'imagem') {
+        previewMensagem = '📷 Imagem';
+      } else if (tipo === 'audio') {
+        previewMensagem = '🎤 Áudio';
+      } else if (tipo === 'arquivo') {
+        previewMensagem = `📎 ${anexoNome || 'Arquivo'}`;
+      }
+
+      // Cria mensagem
+      const mensagemRef = await addDoc(collection(db, 'mensagens'), {
+        conversaId,
+        remetenteId,
+        texto: texto.trim(),
+        tipo,
+        anexoUrl: anexoUrl || '',
+        anexoNome: anexoNome || '',
+        lida: false,
+        criadoEm: serverTimestamp(),
+      });
+
+      // Atualiza metadados da conversa
+      const conversaRef = doc(db, 'conversas', conversaId);
+      await updateDoc(conversaRef, {
+        ultimaMensagem: previewMensagem,
+        ultimaMensagemData: serverTimestamp(),
+        atualizadoEm: serverTimestamp(),
+      });
+
+      return { success: true, id: mensagemRef.id };
+    } catch (error: any) {
+      console.error('Erro ao enviar mensagem:', error);
+      return { success: false, error: error.message || 'Erro ao enviar mensagem' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Busca mensagens de uma conversa com listener em tempo real
+   * 
+   * @param conversaId - ID da conversa
+   * @param callback - Função chamada quando mensagens mudam
+   * @returns Função para cancelar o listener
+   */
+  const buscarMensagens = (
+    conversaId: string,
+    callback: (mensagens: any[]) => void
+  ) => {
+    if (!db) {
+      console.warn('Firebase não foi inicializado');
+      return () => {};
+    }
+
+    const q = query(
+      collection(db, 'mensagens'),
+      where('conversaId', '==', conversaId),
+      orderBy('criadoEm', 'asc')
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (querySnapshot) => {
+        const mensagens = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          criadoEm: doc.data().criadoEm?.toDate ? doc.data().criadoEm.toDate() : new Date(),
+        }));
+        callback(mensagens);
+      },
+      (error) => {
+        console.error('Erro no listener de mensagens:', error);
+        callback([]);
+      }
+    );
+
+    return unsubscribe;
+  };
+
+  /**
+   * Lista todas as conversas do usuário
+   * 
+   * @param userId - ID do usuário
+   * @returns { success: boolean, data?: any[], error?: string }
+   */
+  const buscarConversas = async (userId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Busca conversas onde é usuário
+      const q1 = query(
+        collection(db, 'conversas'),
+        where('usuarioId', '==', userId)
+      );
+
+      const querySnapshot1 = await getDocs(q1);
+      const conversas1 = querySnapshot1.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        ultimaMensagemData: doc.data().ultimaMensagemData?.toDate 
+          ? doc.data().ultimaMensagemData.toDate() 
+          : new Date(),
+      }));
+
+      // Busca conversas onde é profissional
+      const q2 = query(
+        collection(db, 'conversas'),
+        where('profissionalId', '==', userId)
+      );
+
+      const querySnapshot2 = await getDocs(q2);
+      const conversas2 = querySnapshot2.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        ultimaMensagemData: doc.data().ultimaMensagemData?.toDate 
+          ? doc.data().ultimaMensagemData.toDate() 
+          : new Date(),
+      }));
+
+      // Combina e ordena por data da última mensagem
+      const todasConversas = [...conversas1, ...conversas2].sort((a: any, b: any) => {
+        return b.ultimaMensagemData.getTime() - a.ultimaMensagemData.getTime();
+      });
+
+      return { success: true, data: todasConversas };
+    } catch (error: any) {
+      console.error('Erro ao buscar conversas:', error);
+      return { success: false, error: error.message || 'Erro ao buscar conversas' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Marca mensagens como lidas
+   * 
+   * @param conversaId - ID da conversa
+   * @param userId - ID do usuário que está marcando como lida
+   * @returns { success: boolean, error?: string }
+   */
+  const marcarComoLida = async (conversaId: string, userId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      // Busca mensagens não lidas da conversa que não foram enviadas pelo próprio usuário
+      const q = query(
+        collection(db, 'mensagens'),
+        where('conversaId', '==', conversaId),
+        where('lida', '==', false)
+      );
+
+      const querySnapshot = await getDocs(q);
+      const promises = querySnapshot.docs
+        .filter(doc => doc.data().remetenteId !== userId)
+        .map(docRef => updateDoc(docRef.ref, { lida: true }));
+
+      await Promise.all(promises);
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao marcar como lida:', error);
+      return { success: false, error: error.message || 'Erro ao marcar como lida' };
+    }
+  };
+
+  /**
+   * Listener em tempo real para conversas do usuário
+   * 
+   * @param userId - ID do usuário
+   * @param callback - Função chamada quando conversas mudam
+   * @returns Função para cancelar o listener
+   */
+  const buscarConversasTempoReal = (
+    userId: string,
+    callback: (conversas: any[]) => void
+  ) => {
+    if (!db) {
+      console.warn('Firebase não foi inicializado');
+      return () => {};
+    }
+
+    let conversas1: any[] = [];
+    let conversas2: any[] = [];
+
+    // Listener para conversas onde é usuário
+    const q1 = query(
+      collection(db, 'conversas'),
+      where('usuarioId', '==', userId)
+    );
+
+    const unsubscribe1 = onSnapshot(
+      q1,
+      (snapshot) => {
+        conversas1 = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          ultimaMensagemData: doc.data().ultimaMensagemData?.toDate 
+            ? doc.data().ultimaMensagemData.toDate() 
+            : new Date(),
+        }));
+        
+        // Combina e ordena
+        const todas = [...conversas1, ...conversas2].sort((a: any, b: any) => {
+          return b.ultimaMensagemData.getTime() - a.ultimaMensagemData.getTime();
+        });
+        callback(todas);
+      },
+      (error) => {
+        console.error('Erro no listener de conversas (usuário):', error);
+      }
+    );
+
+    // Listener para conversas onde é profissional
+    const q2 = query(
+      collection(db, 'conversas'),
+      where('profissionalId', '==', userId)
+    );
+
+    const unsubscribe2 = onSnapshot(
+      q2,
+      (snapshot) => {
+        conversas2 = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          ultimaMensagemData: doc.data().ultimaMensagemData?.toDate 
+            ? doc.data().ultimaMensagemData.toDate() 
+            : new Date(),
+        }));
+        
+        // Combina e ordena
+        const todas = [...conversas1, ...conversas2].sort((a: any, b: any) => {
+          return b.ultimaMensagemData.getTime() - a.ultimaMensagemData.getTime();
+        });
+        callback(todas);
+      },
+      (error) => {
+        console.error('Erro no listener de conversas (profissional):', error);
+      }
+    );
+
+    return () => {
+      unsubscribe1();
+      unsubscribe2();
+    };
+  };
+
+  /**
+   * Atualiza status de "digitando..." do usuário na conversa
+   * 
+   * @param conversaId - ID da conversa
+   * @param userId - ID do usuário
+   * @param digitando - Se está digitando ou não
+   * @returns { success: boolean, error?: string }
+   */
+  const atualizarStatusDigitando = async (
+    conversaId: string,
+    userId: string,
+    digitando: boolean
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      const conversaRef = doc(db, 'conversas', conversaId);
+      const conversaDoc = await getDoc(conversaRef);
+      
+      if (!conversaDoc.exists()) {
+        return { success: false, error: 'Conversa não encontrada' };
+      }
+
+      const conversaData = conversaDoc.data();
+      const campoDigitando = userId === conversaData.usuarioId
+        ? 'usuarioDigitando'
+        : 'profissionalDigitando';
+
+      await updateDoc(conversaRef, {
+        [campoDigitando]: digitando,
+        atualizadoEm: serverTimestamp(),
+      });
+
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao atualizar status digitando:', error);
+      return { success: false, error: error.message || 'Erro ao atualizar status' };
+    }
+  };
+
+  /**
+   * Busca mensagens por texto (busca nas conversas)
+   * 
+   * @param userId - ID do usuário
+   * @param termoBusca - Termo a buscar
+   * @returns { success: boolean, data?: any[], error?: string }
+   */
+  const buscarMensagensPorTexto = async (
+    userId: string,
+    termoBusca: string
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!termoBusca.trim()) {
+      return { success: true, data: [] };
+    }
+
+    setLoading(true);
+    try {
+      // Busca todas as conversas do usuário
+      const resultadoConversas = await buscarConversas(userId);
+      if (!resultadoConversas.success || !resultadoConversas.data) {
+        return { success: true, data: [] };
+      }
+
+      const conversasIds = resultadoConversas.data.map((c: any) => c.id);
+      const termoLower = termoBusca.toLowerCase();
+
+      // Busca mensagens em todas as conversas
+      const todasMensagens: any[] = [];
+      for (const conversaId of conversasIds) {
+        const q = query(
+          collection(db, 'mensagens'),
+          where('conversaId', '==', conversaId)
+        );
+        const querySnapshot = await getDocs(q);
+        querySnapshot.docs.forEach(doc => {
+          const data = doc.data();
+          if (data.texto && data.texto.toLowerCase().includes(termoLower)) {
+            todasMensagens.push({
+              id: doc.id,
+              ...data,
+              conversaId,
+              criadoEm: data.criadoEm?.toDate ? data.criadoEm.toDate() : new Date(),
+            });
+          }
+        });
+      }
+
+      // Ordena por data (mais recente primeiro)
+      todasMensagens.sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime());
+
+      return { success: true, data: todasMensagens };
+    } catch (error: any) {
+      console.error('Erro ao buscar mensagens:', error);
+      return { success: false, error: error.message || 'Erro ao buscar mensagens' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return {
+    loading,
+    criarOuObterConversa,
+    enviarMensagem,
+    buscarMensagens,
+    buscarConversas,
+    buscarConversasTempoReal,
+    marcarComoLida,
+    atualizarStatusDigitando,
+    buscarMensagensPorTexto,
   };
 };

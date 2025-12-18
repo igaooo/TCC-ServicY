@@ -16,7 +16,7 @@ import {
     TouchableWithoutFeedback,
     View
 } from 'react-native';
-import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes, useUsuarios } from '../hooks/useFirebase';
+import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes, useUsuarios, useMensagens } from '../hooks/useFirebase';
 
 // Define os possíveis status que um serviço pode ter
 type StatusServico = 'aprovado' | 'rejeitado' | 'pendente';
@@ -201,6 +201,7 @@ export default function HistoryScreen() {
   const { profissionais, verificarSeEhProfissional, buscarProfissionais } = useProfissionais();
   const { criarAvaliacao, buscarAvaliacoesProfissional } = useAvaliacoes();
   const { buscarPerfilUsuario } = useUsuarios();
+  const { criarOuObterConversa } = useMensagens();
   
   // Estado que controla qual aba está ativa: 'prestados' ou 'solicitados'
   const [abaAtiva, setAbaAtiva] = useState<'prestados' | 'solicitados'>('prestados');
@@ -1002,7 +1003,7 @@ export default function HistoryScreen() {
           )}
         </View>
 
-        {/* Container com botões: botão de avaliar e botão de detalhes */}
+        {/* Container com botões: botão de avaliar, chat e botão de detalhes */}
         <View style={styles.solicitadoButtonsContainer}>
           {/* Botão para avaliar o serviço - só aparece se foi aceito */}
           {servico.status !== 'rejeitado' && servico.status !== 'recusada' && (servico.status === 'aceita' || servico.status === 'concluida' || servico.status === 'aprovado') && (
@@ -1012,6 +1013,35 @@ export default function HistoryScreen() {
             >
               <Ionicons name="star" size={16} color="#fff" />
               <Text style={styles.avaliarButtonText}>Avaliar</Text>
+            </TouchableOpacity>
+          )}
+          
+          {/* Botão de chat - só aparece se foi aceito */}
+          {servico.status !== 'rejeitado' && servico.status !== 'recusada' && (servico.status === 'aceita' || servico.status === 'concluida' || servico.status === 'aprovado') && (servico as any).profissionalId && (
+            <TouchableOpacity 
+              style={styles.chatButton}
+              onPress={async () => {
+                const profissionalId = (servico as any).profissionalId;
+                if (user?.uid && profissionalId) {
+                  const resultado = await criarOuObterConversa(user.uid, profissionalId, (servico as any).solicitacaoId);
+                  if (resultado.success && resultado.conversaId) {
+                    router.push({
+                      pathname: '/ChatScreen',
+                      params: {
+                        conversaId: resultado.conversaId,
+                        outroUsuarioId: profissionalId,
+                        outroUsuarioNome: servico.profissional,
+                        outroUsuarioTipo: 'profissional',
+                      },
+                    });
+                  } else {
+                    Alert.alert('Erro', 'Não foi possível abrir o chat');
+                  }
+                }
+              }}
+            >
+              <Ionicons name="chatbubbles" size={16} color="#fff" />
+              <Text style={styles.chatButtonText}>Chat</Text>
             </TouchableOpacity>
           )}
           
@@ -1890,6 +1920,20 @@ const styles = StyleSheet.create({
   },
   // Texto do botão de avaliar: branco, pequeno e negrito
   avaliarButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chatButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#28a745',
+  },
+  chatButtonText: {
     color: '#fff',
     fontSize: 12,
     fontWeight: '700',

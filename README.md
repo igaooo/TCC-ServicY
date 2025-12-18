@@ -266,7 +266,7 @@ ServicY/
 │   ├── ProfileScreen.tsx            # Tela de perfil do usuário
 │   ├── HistoryScreen.tsx            # Histórico de serviços
 │   ├── SearchResultsScreen.tsx      # Resultados de busca
-│   ├── ResultsScreen.tsx            # Detalhes de resultados
+│   ├── DashboardScreen.tsx          # Dashboard para profissionais
 │   ├── ContactRequestScreen.tsx     # Solicitações de contato
 │   ├── ServicesScreen.tsx           # Tela de serviços
 │   ├── ForgotPasswordModal.tsx      # Recuperação de senha
