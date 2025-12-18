@@ -18,10 +18,11 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
-import { useAuth, useProfissionais, useUsuarios, useSolicitacoes, useMensagens } from '../hooks/useFirebase';
+import { useAuth, useProfissionais, useUsuarios, useSolicitacoes, useMensagens, useFavoritos } from '../hooks/useFirebase';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { useNotificacoes } from '../hooks/useNotificacoes';
+import * as Haptics from 'expo-haptics';
 
 const { height: screenHeight } = Dimensions.get('window');
 
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   const { buscarPerfilUsuario } = useUsuarios();
   const { buscarSolicitacoesProfissional, atualizarStatusSolicitacao } = useSolicitacoes();
   const { iniciarListener, pararListener } = useNotificacoes();
+  const { favoritarProfissional, desfavoritarProfissional, buscarFavoritos } = useFavoritos();
   
   // Estado para o termo de busca digitado pelo usuário
   const [termoPesquisa, setTermoPesquisa] = useState('');
@@ -56,6 +58,9 @@ export default function HomeScreen() {
   const [, setCarregandoSolicitacoes] = useState(false);
   const [, setEhProfissional] = useState(false);
   const [profissionalId, setProfissionalId] = useState<string | null>(null);
+  
+  // Estado para favoritos
+  const [favoritos, setFavoritos] = useState<string[]>([]);
   
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -473,7 +478,7 @@ export default function HomeScreen() {
   };
 
   // Função que trata a seleção de uma opção do menu de perfil
-  const handleMenuOption = (option: 'profile' | 'history' | 'services' | 'dashboard' | 'chats' | 'map' | 'logout') => {
+  const handleMenuOption = (option: 'profile' | 'history' | 'services' | 'dashboard' | 'chats' | 'map' | 'favorites' | 'logout') => {
     // Fecha o menu com animação
     Animated.parallel([
       Animated.timing(menuFadeAnim, {
@@ -502,6 +507,8 @@ export default function HomeScreen() {
         router.push('/ChatListScreen');
       } else if (option === 'map') {
         router.push('/MapScreen');
+      } else if (option === 'favorites') {
+        router.push('/FavoritesScreen');
       } else if (option === 'logout') {
         handleLogout();
       }
@@ -821,6 +828,7 @@ export default function HomeScreen() {
             <TouchableOpacity
               style={styles.categoriaCard}
               onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 router.push({
                   pathname: '/SearchResultsScreen',
                   params: { termo: item.nome },
@@ -879,16 +887,19 @@ export default function HomeScreen() {
               return (
                 <TouchableOpacity
                   onPress={() => {
+                    // Haptic feedback
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     // Animação ao toque
                     Animated.sequence([
                       Animated.timing(cardAnimations[item.id], {
-                        toValue: 0.95,
+                        toValue: 0.92,
                         duration: 100,
                         useNativeDriver: true,
                       }),
-                      Animated.timing(cardAnimations[item.id], {
+                      Animated.spring(cardAnimations[item.id], {
                         toValue: 1,
-                        duration: 100,
+                        friction: 3,
+                        tension: 40,
                         useNativeDriver: true,
                       }),
                     ]).start(() => {
@@ -925,6 +936,36 @@ export default function HomeScreen() {
                       }
                     ]}
                   >
+                    <TouchableOpacity
+                      style={styles.favoriteButtonHome}
+                      onPress={async (e) => {
+                        e.stopPropagation();
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        if (!user?.uid) {
+                          Alert.alert('Aviso', 'Você precisa estar logado para favoritar profissionais');
+                          return;
+                        }
+                        const itemId = item.id.toString();
+                        const jaFavoritado = favoritos.includes(itemId);
+                        if (jaFavoritado) {
+                          const resultado = await desfavoritarProfissional(user.uid, itemId);
+                          if (resultado.success) {
+                            setFavoritos(prev => prev.filter(id => id !== itemId));
+                          }
+                        } else {
+                          const resultado = await favoritarProfissional(user.uid, itemId);
+                          if (resultado.success) {
+                            setFavoritos(prev => [...prev, itemId]);
+                          }
+                        }
+                      }}
+                    >
+                      <Ionicons
+                        name={favoritos.includes(item.id.toString()) ? 'heart' : 'heart-outline'}
+                        size={20}
+                        color={favoritos.includes(item.id.toString()) ? '#ff4444' : '#fff'}
+                      />
+                    </TouchableOpacity>
                     <Image source={item.imagem} style={styles.profImagePop} />
                     <Text style={styles.profNome}>{item.nome}</Text>
                     <Text style={styles.profEsp}>{item.especialidade}</Text>
@@ -1019,6 +1060,16 @@ export default function HomeScreen() {
               >
                 <Ionicons name="map-outline" size={20} color="#333" />
                 <Text style={styles.menuItemText}>Mapa</Text>
+              </TouchableOpacity>
+              
+              <View style={styles.menuDivider} />
+              
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => handleMenuOption('favorites')}
+              >
+                <Ionicons name="heart-outline" size={20} color="#ff4444" />
+                <Text style={styles.menuItemText}>Favoritos</Text>
               </TouchableOpacity>
               
               <View style={styles.menuDivider} />
@@ -1491,16 +1542,26 @@ const styles = StyleSheet.create({
     padding: 18,
     alignItems: 'center',
     marginHorizontal: 8,
-    shadowColor: '#000',
+    shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 6,
     },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#f0f0f0',
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+    borderWidth: 1.5,
+    borderColor: 'rgba(217, 121, 4, 0.1)',
+    position: 'relative',
+  },
+  favoriteButtonHome: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    zIndex: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    borderRadius: 20,
+    padding: 6,
   },
   profImagePop: {
     width: 110,

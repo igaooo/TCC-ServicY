@@ -704,6 +704,15 @@ export default function DashboardScreen() {
             </View>
           ) : (
             <>
+              {/* Botão de Disponibilidade */}
+              <TouchableOpacity
+                style={styles.availabilityButton}
+                onPress={() => router.push('/ProfessionalAvailabilityScreen')}
+              >
+                <Ionicons name="calendar-outline" size={24} color="#fff" />
+                <Text style={styles.availabilityButtonText}>Definir Disponibilidade</Text>
+              </TouchableOpacity>
+
               {/* Cards de Métricas Principais */}
               <View style={styles.metricsGrid}>
                 <View style={styles.metricCard}>
@@ -1309,6 +1318,29 @@ const styles = StyleSheet.create({
     marginTop: 16,
     fontSize: 16,
     color: '#666',
+  },
+  availabilityButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#17a2b8',
+    paddingVertical: 16,
+    borderRadius: 15,
+    marginBottom: 20,
+    gap: 10,
+    shadowColor: '#17a2b8',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  availabilityButtonText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 16,
   },
   // Grid de métricas
   metricsGrid: {

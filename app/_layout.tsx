@@ -86,6 +86,24 @@ export default function RootLayout() {
           {/* Tela de solicitação de contato com profissional */}
           <Stack.Screen name="ContactRequestScreen" options={{ headerShown: false }} />
           
+          {/* Tela de denúncia de profissional */}
+          <Stack.Screen name="ReportProfessionalScreen" options={{ headerShown: false }} />
+          
+          {/* Tela de denúncia de cliente */}
+          <Stack.Screen name="ReportClientScreen" options={{ headerShown: false }} />
+          
+          {/* Tela de moderação administrativa */}
+          <Stack.Screen name="AdminModerationScreen" options={{ headerShown: false }} />
+          
+          {/* Tela de disponibilidade do profissional */}
+          <Stack.Screen name="ProfessionalAvailabilityScreen" options={{ headerShown: false }} />
+          
+          {/* Tela de agendamento do cliente */}
+          <Stack.Screen name="ClientBookingScreen" options={{ headerShown: false }} />
+          
+          {/* Tela de favoritos */}
+          <Stack.Screen name="FavoritesScreen" options={{ headerShown: false }} />
+          
           {/* Tela de perfil do usuário */}
           <Stack.Screen name="ProfileScreen" options={{ headerShown: false }} />
           

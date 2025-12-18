@@ -1520,10 +1520,11 @@ export const useMensagens = () => {
       return () => {};
     }
 
+    // Query sem orderBy para evitar necessidade de índice composto
+    // A ordenação será feita manualmente no código
     const q = query(
       collection(db, 'mensagens'),
-      where('conversaId', '==', conversaId),
-      orderBy('criadoEm', 'asc')
+      where('conversaId', '==', conversaId)
     );
 
     const unsubscribe = onSnapshot(
@@ -1534,6 +1535,10 @@ export const useMensagens = () => {
           ...doc.data(),
           criadoEm: doc.data().criadoEm?.toDate ? doc.data().criadoEm.toDate() : new Date(),
         }));
+        
+        // Ordena manualmente por data de criação (mais antiga primeiro)
+        mensagens.sort((a, b) => a.criadoEm.getTime() - b.criadoEm.getTime());
+        
         callback(mensagens);
       },
       (error) => {
@@ -1831,5 +1836,1228 @@ export const useMensagens = () => {
     marcarComoLida,
     atualizarStatusDigitando,
     buscarMensagensPorTexto,
+  };
+};
+
+/**
+ * Hook useFavoritos - Gerenciamento de Favoritos
+ * 
+ * Gerencia favoritos de profissionais pelos clientes:
+ * - Favoritar profissional
+ * - Desfavoritar profissional
+ * - Buscar favoritos do usuário
+ * - Verificar se profissional está favoritado
+ * - Buscar favoritos com dados completos dos profissionais
+ * 
+ * Características:
+ * - Previne duplicação de favoritos
+ * - Ordenação por data de favoritação (mais recente primeiro)
+ * - Busca dados completos dos profissionais favoritados
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - favoritarProfissional: Adiciona profissional aos favoritos
+ * - desfavoritarProfissional: Remove profissional dos favoritos
+ * - buscarFavoritos: Busca IDs dos favoritos do usuário
+ * - verificarSeFavoritado: Verifica se profissional está favoritado
+ * - buscarFavoritosComProfissionais: Busca favoritos com dados completos
+ * 
+ * @example
+ * const { favoritarProfissional, buscarFavoritosComProfissionais } = useFavoritos();
+ * 
+ * // Favoritar profissional
+ * await favoritarProfissional(user.uid, 'prof123');
+ * 
+ * // Buscar favoritos com dados
+ * const result = await buscarFavoritosComProfissionais(user.uid);
+ */
+export const useFavoritos = () => {
+  const { db } = useFirebaseContext();
+  const [loading, setLoading] = useState(false);
+
+  /**
+   * Favorita um profissional
+   * 
+   * Adiciona um profissional à lista de favoritos do usuário.
+   * Se já estiver favoritado, não faz nada (idempotente).
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @param profissionalId - ID do profissional a favoritar
+   * @returns { success: boolean, id?: string, error?: string }
+   * 
+   * @example
+   * await favoritarProfissional(user.uid, 'prof123');
+   */
+  const favoritarProfissional = async (usuarioId: string, profissionalId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!usuarioId || !profissionalId) {
+      return { success: false, error: 'IDs não fornecidos' };
+    }
+
+    setLoading(true);
+    try {
+      // Verifica se já está favoritado
+      const q = query(
+        collection(db, 'favoritos'),
+        where('usuarioId', '==', usuarioId),
+        where('profissionalId', '==', profissionalId)
+      );
+      const querySnapshot = await getDocs(q);
+
+      if (!querySnapshot.empty) {
+        // Já está favoritado, retorna sucesso
+        return { success: true, id: querySnapshot.docs[0].id };
+      }
+
+      // Cria novo favorito
+      const docRef = await addDoc(collection(db, 'favoritos'), {
+        usuarioId,
+        profissionalId,
+        criadoEm: new Date()
+      });
+
+      return { success: true, id: docRef.id };
+    } catch (error: any) {
+      console.error('Erro ao favoritar profissional:', error);
+      return { success: false, error: error.message || 'Erro ao favoritar profissional' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Remove um profissional dos favoritos
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @param profissionalId - ID do profissional a desfavoritar
+   * @returns { success: boolean, error?: string }
+   * 
+   * @example
+   * await desfavoritarProfissional(user.uid, 'prof123');
+   */
+  const desfavoritarProfissional = async (usuarioId: string, profissionalId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!usuarioId || !profissionalId) {
+      return { success: false, error: 'IDs não fornecidos' };
+    }
+
+    setLoading(true);
+    try {
+      // Busca o favorito
+      const q = query(
+        collection(db, 'favoritos'),
+        where('usuarioId', '==', usuarioId),
+        where('profissionalId', '==', profissionalId)
+      );
+      const querySnapshot = await getDocs(q);
+
+      if (querySnapshot.empty) {
+        // Não está favoritado, retorna sucesso mesmo assim (idempotente)
+        return { success: true };
+      }
+
+      // Remove o favorito
+      await deleteDoc(querySnapshot.docs[0].ref);
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao desfavoritar profissional:', error);
+      return { success: false, error: error.message || 'Erro ao desfavoritar profissional' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Verifica se um profissional está favoritado
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @param profissionalId - ID do profissional
+   * @returns { success: boolean, isFavoritado: boolean, favoritoId?: string, error?: string }
+   * 
+   * @example
+   * const result = await verificarSeFavoritado(user.uid, 'prof123');
+   * if (result.isFavoritado) {
+   *   // Profissional já está favoritado
+   * }
+   */
+  const verificarSeFavoritado = async (usuarioId: string, profissionalId: string) => {
+    if (!db) {
+      return { success: false, isFavoritado: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!usuarioId || !profissionalId) {
+      return { success: false, isFavoritado: false, error: 'IDs não fornecidos' };
+    }
+
+    try {
+      const q = query(
+        collection(db, 'favoritos'),
+        where('usuarioId', '==', usuarioId),
+        where('profissionalId', '==', profissionalId),
+        limit(1)
+      );
+      const querySnapshot = await getDocs(q);
+      const isFavoritado = !querySnapshot.empty;
+      const favoritoId = isFavoritado ? querySnapshot.docs[0].id : undefined;
+
+      return { success: true, isFavoritado, favoritoId };
+    } catch (error: any) {
+      console.error('Erro ao verificar favorito:', error);
+      return { success: false, isFavoritado: false, error: error.message };
+    }
+  };
+
+  /**
+   * Busca todos os favoritos de um usuário (apenas IDs)
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @returns { success: boolean, data?: any[], error?: string }
+   * 
+   * @example
+   * const result = await buscarFavoritos(user.uid);
+   * // result.data = [{ id: 'fav1', profissionalId: 'prof123', ... }, ...]
+   */
+  const buscarFavoritos = async (usuarioId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!usuarioId) {
+      return { success: false, error: 'ID do usuário não fornecido' };
+    }
+
+    try {
+      const q = query(
+        collection(db, 'favoritos'),
+        where('usuarioId', '==', usuarioId)
+      );
+      const querySnapshot = await getDocs(q);
+      
+      const dados = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        criadoEm: doc.data().criadoEm?.toDate ? doc.data().criadoEm.toDate() : new Date(doc.data().criadoEm || 0)
+      }));
+      
+      // Ordena por data (mais recente primeiro)
+      dados.sort((a: any, b: any) => b.criadoEm.getTime() - a.criadoEm.getTime());
+      
+      return { success: true, data: dados };
+    } catch (error: any) {
+      console.error('Erro ao buscar favoritos:', error);
+      return { success: false, error: error.message || 'Erro ao buscar favoritos' };
+    }
+  };
+
+  /**
+   * Busca favoritos com dados completos dos profissionais
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @returns { success: boolean, data?: any[], error?: string }
+   * 
+   * @example
+   * const result = await buscarFavoritosComProfissionais(user.uid);
+   * // result.data = [{ favoritoId: 'fav1', profissional: { id: 'prof123', nome: '...', ... }, ... }]
+   */
+  const buscarFavoritosComProfissionais = async (usuarioId: string) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!usuarioId) {
+      return { success: false, error: 'ID do usuário não fornecido' };
+    }
+
+    setLoading(true);
+    try {
+      // Busca favoritos
+      const favoritosResult = await buscarFavoritos(usuarioId);
+      if (!favoritosResult.success || !favoritosResult.data) {
+        return favoritosResult;
+      }
+
+      // Busca dados dos profissionais
+      const favoritosComProfissionais = await Promise.all(
+        favoritosResult.data.map(async (favorito: any) => {
+          try {
+            const profissionalRef = doc(db, 'profissionais', favorito.profissionalId);
+            const profissionalDoc = await getDoc(profissionalRef);
+            
+            if (profissionalDoc.exists()) {
+              return {
+                favoritoId: favorito.id,
+                criadoEm: favorito.criadoEm,
+                profissional: {
+                  id: profissionalDoc.id,
+                  ...profissionalDoc.data()
+                }
+              };
+            } else {
+              // Profissional não encontrado, retorna apenas favorito
+              return {
+                favoritoId: favorito.id,
+                criadoEm: favorito.criadoEm,
+                profissional: null
+              };
+            }
+          } catch (error) {
+            console.error(`Erro ao buscar profissional ${favorito.profissionalId}:`, error);
+            return {
+              favoritoId: favorito.id,
+              criadoEm: favorito.criadoEm,
+              profissional: null
+            };
+          }
+        })
+      );
+
+      // Filtra profissionais nulos e ordena por data
+      const dadosFiltrados = favoritosComProfissionais
+        .filter((item: any) => item.profissional !== null)
+        .sort((a: any, b: any) => b.criadoEm.getTime() - a.criadoEm.getTime());
+
+      return { success: true, data: dadosFiltrados };
+    } catch (error: any) {
+      console.error('Erro ao buscar favoritos com profissionais:', error);
+      return { success: false, error: error.message || 'Erro ao buscar favoritos' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Inicia listener para monitorar disponibilidade de profissionais favoritados
+   * 
+   * Monitora mudanças na disponibilidade dos profissionais favoritados e
+   * chama callback quando um profissional favoritado fica disponível.
+   * 
+   * @param usuarioId - ID do usuário (cliente)
+   * @param onDisponibilidadeMudou - Callback chamado quando disponibilidade muda
+   *                                 Recebe: { profissionalId: string, nome: string, disponivel: boolean }
+   * @returns Função de cleanup para parar o listener
+   * 
+   * @example
+   * const cleanup = monitorarDisponibilidadeFavoritos(user.uid, (info) => {
+   *   if (info.disponivel) {
+   *     mostrarNotificacao(`${info.nome} está disponível!`);
+   *   }
+   * });
+   */
+  const monitorarDisponibilidadeFavoritos = (
+    usuarioId: string,
+    onDisponibilidadeMudou: (info: { profissionalId: string; nome: string; disponivel: boolean }) => void
+  ) => {
+    if (!db || !usuarioId) {
+      return () => {};
+    }
+
+    const profissionaisAnterioresRef = new Map<string, boolean>();
+    let unsubscribeFavoritos: (() => void) | null = null;
+    const unsubscribesProfissionais = new Map<string, () => void>();
+
+    // Listener para favoritos
+    const qFavoritos = query(
+      collection(db, 'favoritos'),
+      where('usuarioId', '==', usuarioId)
+    );
+
+    unsubscribeFavoritos = onSnapshot(qFavoritos, async (favoritosSnapshot) => {
+      const profissionaisIds = new Set<string>();
+
+      // Para cada favorito, cria listener do profissional
+      favoritosSnapshot.docs.forEach((favDoc) => {
+        const profissionalId = favDoc.data().profissionalId;
+        profissionaisIds.add(profissionalId);
+
+        // Se já existe listener, ignora
+        if (unsubscribesProfissionais.has(profissionalId)) {
+          return;
+        }
+
+        // Cria listener para este profissional
+        const profissionalRef = doc(db, 'profissionais', profissionalId);
+        const unsubscribeProf = onSnapshot(profissionalRef, (profDoc) => {
+          if (!profDoc.exists()) {
+            return;
+          }
+
+          const profissional = profDoc.data();
+          const disponivelAtual = profissional.disponivel !== false;
+          const disponivelAnterior = profissionaisAnterioresRef.get(profissionalId) ?? null;
+
+          // Se disponibilidade mudou de false/null para true, notifica
+          if (disponivelAnterior !== null && disponivelAnterior === false && disponivelAtual === true) {
+            onDisponibilidadeMudou({
+              profissionalId,
+              nome: profissional.nome || 'Profissional',
+              disponivel: true
+            });
+          }
+
+          profissionaisAnterioresRef.set(profissionalId, disponivelAtual);
+        });
+
+        unsubscribesProfissionais.set(profissionalId, unsubscribeProf);
+      });
+
+      // Remove listeners de profissionais que não estão mais favoritados
+      unsubscribesProfissionais.forEach((unsubscribe, profissionalId) => {
+        if (!profissionaisIds.has(profissionalId)) {
+          unsubscribe();
+          unsubscribesProfissionais.delete(profissionalId);
+          profissionaisAnterioresRef.delete(profissionalId);
+        }
+      });
+    });
+
+    // Função de cleanup
+    return () => {
+      if (unsubscribeFavoritos) {
+        unsubscribeFavoritos();
+      }
+      unsubscribesProfissionais.forEach((unsubscribe) => unsubscribe());
+      unsubscribesProfissionais.clear();
+      profissionaisAnterioresRef.clear();
+    };
+  };
+
+  return {
+    loading,
+    favoritarProfissional,
+    desfavoritarProfissional,
+    buscarFavoritos,
+    verificarSeFavoritado,
+    buscarFavoritosComProfissionais,
+    monitorarDisponibilidadeFavoritos
+  };
+};
+
+/**
+ * Hook useDenuncias - Gerenciamento de Denúncias e Moderação
+ * 
+ * Gerencia denúncias entre clientes e profissionais:
+ * - Criar denúncia (cliente denuncia profissional ou vice-versa)
+ * - Buscar denúncias (com filtros)
+ * - Atualizar status da denúncia (para admin)
+ * - Contar denúncias por usuário/profissional
+ * - Aplicar ações automáticas após múltiplas denúncias
+ * 
+ * Características:
+ * - Previne denúncias duplicadas do mesmo denunciante
+ * - Ações automáticas após X denúncias
+ * - Suporta evidências (imagens)
+ * 
+ * @returns Objeto com:
+ * - loading: Se está carregando/salvando
+ * - criarDenuncia: Cria nova denúncia
+ * - buscarDenuncias: Busca denúncias com filtros
+ * - atualizarStatusDenuncia: Atualiza status (para admin)
+ * - contarDenuncias: Conta denúncias por usuário/profissional
+ * - aplicarAcoesAutomaticas: Aplica ações após múltiplas denúncias
+ * 
+ * @example
+ * const { criarDenuncia, buscarDenuncias } = useDenuncias();
+ * 
+ * // Cliente denuncia profissional
+ * await criarDenuncia({
+ *   denuncianteId: user.uid,
+ *   denunciadoId: 'prof123',
+ *   tipoDenunciado: 'profissional',
+ *   motivo: 'comportamento_inadequado',
+ *   descricao: 'Profissional se comportou de forma inadequada'
+ * });
+ */
+export const useDenuncias = () => {
+  const { db } = useFirebaseContext();
+  const [loading, setLoading] = useState(false);
+
+  /**
+   * Cria nova denúncia
+   * 
+   * Cliente pode denunciar profissional e vice-versa.
+   * Previne denúncias duplicadas do mesmo denunciante para o mesmo denunciado.
+   * 
+   * @param dadosDenuncia - Dados da denúncia
+   * @returns { success: boolean, id?: string, error?: string }
+   * 
+   * @example
+   * await criarDenuncia({
+   *   denuncianteId: user.uid,
+   *   denunciadoId: 'prof123',
+   *   tipoDenunciado: 'profissional',
+   *   motivo: 'fraude',
+   *   descricao: 'Profissional não cumpriu o serviço combinado'
+   * });
+   */
+  const criarDenuncia = async (dadosDenuncia: {
+    denuncianteId: string;
+    denunciadoId: string;
+    tipoDenunciado: 'profissional' | 'cliente';
+    motivo: string;
+    descricao: string;
+    evidencias?: string[];
+  }) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    if (!dadosDenuncia.denuncianteId || !dadosDenuncia.denunciadoId) {
+      return { success: false, error: 'IDs não fornecidos' };
+    }
+
+    setLoading(true);
+    try {
+      // Verifica se já existe denúncia do mesmo denunciante para o mesmo denunciado
+      const q = query(
+        collection(db, 'denuncias'),
+        where('denuncianteId', '==', dadosDenuncia.denuncianteId),
+        where('denunciadoId', '==', dadosDenuncia.denunciadoId),
+        where('status', 'in', ['pendente', 'em_analise'])
+      );
+      const querySnapshot = await getDocs(q);
+
+      if (!querySnapshot.empty) {
+        return { success: false, error: 'Você já denunciou esta pessoa anteriormente' };
+      }
+
+      // Cria nova denúncia
+      const docRef = await addDoc(collection(db, 'denuncias'), {
+        ...dadosDenuncia,
+        status: 'pendente',
+        criadoEm: new Date(),
+        evidencias: dadosDenuncia.evidencias || []
+      });
+
+      // Verifica e aplica ações automáticas após criar denúncia
+      await aplicarAcoesAutomaticas(dadosDenuncia.denunciadoId, dadosDenuncia.tipoDenunciado);
+
+      return { success: true, id: docRef.id };
+    } catch (error: any) {
+      console.error('Erro ao criar denúncia:', error);
+      return { success: false, error: error.message || 'Erro ao criar denúncia' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Busca denúncias com filtros opcionais
+   * 
+   * @param filtros - Filtros opcionais (status, denunciadoId, tipoDenunciado)
+   * @returns { success: boolean, data?: any[], error?: string }
+   */
+  const buscarDenuncias = async (filtros?: {
+    status?: 'pendente' | 'em_analise' | 'resolvida' | 'rejeitada';
+    denunciadoId?: string;
+    denuncianteId?: string;
+    tipoDenunciado?: 'profissional' | 'cliente';
+  }) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      let q = query(collection(db, 'denuncias'));
+
+      // Aplica filtros
+      if (filtros?.status) {
+        q = query(q, where('status', '==', filtros.status));
+      }
+      if (filtros?.denunciadoId) {
+        q = query(q, where('denunciadoId', '==', filtros.denunciadoId));
+      }
+      if (filtros?.denuncianteId) {
+        q = query(q, where('denuncianteId', '==', filtros.denuncianteId));
+      }
+      if (filtros?.tipoDenunciado) {
+        q = query(q, where('tipoDenunciado', '==', filtros.tipoDenunciado));
+      }
+
+      const querySnapshot = await getDocs(q);
+      const dados = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        criadoEm: doc.data().criadoEm?.toDate ? doc.data().criadoEm.toDate() : new Date(doc.data().criadoEm || 0),
+        revisadoEm: doc.data().revisadoEm?.toDate ? doc.data().revisadoEm.toDate() : (doc.data().revisadoEm ? new Date(doc.data().revisadoEm) : undefined)
+      }));
+
+      // Ordena por data (mais recente primeiro)
+      dados.sort((a: any, b: any) => b.criadoEm.getTime() - a.criadoEm.getTime());
+
+      return { success: true, data: dados };
+    } catch (error: any) {
+      console.error('Erro ao buscar denúncias:', error);
+      return { success: false, error: error.message || 'Erro ao buscar denúncias' };
+    }
+  };
+
+  /**
+   * Atualiza status da denúncia (para admin)
+   * 
+   * @param denunciaId - ID da denúncia
+   * @param status - Novo status
+   * @param revisadoPor - ID do admin que revisou
+   * @param acoesTomadas - Ações tomadas (opcional)
+   * @returns { success: boolean, error?: string }
+   */
+  const atualizarStatusDenuncia = async (
+    denunciaId: string,
+    status: 'pendente' | 'em_analise' | 'resolvida' | 'rejeitada',
+    revisadoPor: string,
+    acoesTomadas?: string[]
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      const updateData: any = {
+        status,
+        revisadoPor,
+        revisadoEm: new Date()
+      };
+
+      if (acoesTomadas) {
+        updateData.acoesTomadas = acoesTomadas;
+      }
+
+      await updateDoc(doc(db, 'denuncias', denunciaId), updateData);
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao atualizar status da denúncia:', error);
+      return { success: false, error: error.message || 'Erro ao atualizar denúncia' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Conta denúncias por usuário ou profissional
+   * 
+   * @param denunciadoId - ID do usuário/profissional
+   * @param tipoDenunciado - Tipo (profissional ou cliente)
+   * @param apenasResolvidas - Se true, conta apenas denúncias resolvidas (padrão: false)
+   * @returns { success: boolean, count?: number, error?: string }
+   */
+  const contarDenuncias = async (
+    denunciadoId: string,
+    tipoDenunciado: 'profissional' | 'cliente',
+    apenasResolvidas: boolean = false
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      let q = query(
+        collection(db, 'denuncias'),
+        where('denunciadoId', '==', denunciadoId),
+        where('tipoDenunciado', '==', tipoDenunciado)
+      );
+
+      if (apenasResolvidas) {
+        q = query(q, where('status', '==', 'resolvida'));
+      }
+
+      const querySnapshot = await getDocs(q);
+      return { success: true, count: querySnapshot.size };
+    } catch (error: any) {
+      console.error('Erro ao contar denúncias:', error);
+      return { success: false, error: error.message || 'Erro ao contar denúncias' };
+    }
+  };
+
+  /**
+   * Aplica ações automáticas após múltiplas denúncias
+   * 
+   * Verifica o número de denúncias e aplica ações automáticas:
+   * - 3 denúncias resolvidas: suspensão temporária
+   * - 5 denúncias resolvidas: suspensão permanente
+   * 
+   * @param denunciadoId - ID do usuário/profissional
+   * @param tipoDenunciado - Tipo (profissional ou cliente)
+   * @returns { success: boolean, acaoAplicada?: string, error?: string }
+   */
+  const aplicarAcoesAutomaticas = async (
+    denunciadoId: string,
+    tipoDenunciado: 'profissional' | 'cliente'
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      // Importa configurações de moderação
+      const { MODERACAO_CONFIG } = require('../config/environment');
+      const limiteTemporaria = MODERACAO_CONFIG.DENUNCIAS_PARA_SUSPENSAO_TEMPORARIA || 3;
+      const limitePermanente = MODERACAO_CONFIG.DENUNCIAS_PARA_SUSPENSAO_PERMANENTE || 5;
+
+      // Conta denúncias resolvidas
+      const resultadoContagem = await contarDenuncias(denunciadoId, tipoDenunciado, true);
+      if (!resultadoContagem.success || !resultadoContagem.count) {
+        return { success: true }; // Não há denúncias, não faz nada
+      }
+
+      const numDenuncias = resultadoContagem.count;
+      let acaoAplicada: string | undefined;
+
+      if (tipoDenunciado === 'profissional') {
+        // Para profissionais: suspende disponibilidade
+        const profissionalRef = doc(db, 'profissionais', denunciadoId);
+        const profissionalDoc = await getDoc(profissionalRef);
+
+        if (profissionalDoc.exists()) {
+          const dadosProfissional = profissionalDoc.data();
+
+          if (numDenuncias >= limitePermanente) {
+            // Suspensão permanente: marca como indisponível permanentemente
+            await updateDoc(profissionalRef, {
+              disponivel: false,
+              suspensaoPermanente: true,
+              motivoSuspensao: `Suspenso permanentemente após ${numDenuncias} denúncias resolvidas`,
+              suspensoEm: new Date()
+            });
+            acaoAplicada = 'suspensao_permanente';
+          } else if (numDenuncias >= limiteTemporaria && !dadosProfissional.suspensoEm) {
+            // Suspensão temporária: marca como indisponível por 30 dias
+            const dataExpiracao = new Date();
+            dataExpiracao.setDate(dataExpiracao.getDate() + 30);
+
+            await updateDoc(profissionalRef, {
+              disponivel: false,
+              suspensaoTemporaria: true,
+              motivoSuspensao: `Suspenso temporariamente após ${numDenuncias} denúncias resolvidas`,
+              suspensoEm: new Date(),
+              suspensaoExpiraEm: dataExpiracao
+            });
+            acaoAplicada = 'suspensao_temporaria';
+          }
+        }
+      } else {
+        // Para clientes: pode marcar como banido (adicionar campo no perfil se necessário)
+        // Por enquanto, apenas loga (pode ser expandido no futuro)
+        console.log(`Cliente ${denunciadoId} tem ${numDenuncias} denúncias resolvidas`);
+      }
+
+      return { success: true, acaoAplicada };
+    } catch (error: any) {
+      console.error('Erro ao aplicar ações automáticas:', error);
+      return { success: false, error: error.message || 'Erro ao aplicar ações automáticas' };
+    }
+  };
+
+  /**
+   * Busca denúncias com dados completos do denunciante e denunciado
+   * 
+   * @param filtros - Filtros opcionais
+   * @returns { success: boolean, data?: any[], error?: string }
+   */
+  const buscarDenunciasComDetalhes = async (filtros?: {
+    status?: 'pendente' | 'em_analise' | 'resolvida' | 'rejeitada';
+    denunciadoId?: string;
+    denuncianteId?: string;
+    tipoDenunciado?: 'profissional' | 'cliente';
+  }) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      const resultado = await buscarDenuncias(filtros);
+      if (!resultado.success || !resultado.data) {
+        return resultado;
+      }
+
+      // Busca dados do denunciante e denunciado
+      const denunciasComDetalhes = await Promise.all(
+        resultado.data.map(async (denuncia: any) => {
+          try {
+            // Busca dados do denunciante
+            const denuncianteRef = doc(db, 'usuarios', denuncia.denuncianteId);
+            const denuncianteDoc = await getDoc(denuncianteRef);
+            const denunciante = denuncianteDoc.exists() ? { id: denuncianteDoc.id, ...denuncianteDoc.data() } : null;
+
+            // Busca dados do denunciado
+            let denunciado = null;
+            if (denuncia.tipoDenunciado === 'profissional') {
+              const denunciadoRef = doc(db, 'profissionais', denuncia.denunciadoId);
+              const denunciadoDoc = await getDoc(denunciadoRef);
+              denunciado = denunciadoDoc.exists() ? { id: denunciadoDoc.id, ...denunciadoDoc.data() } : null;
+            } else {
+              const denunciadoRef = doc(db, 'usuarios', denuncia.denunciadoId);
+              const denunciadoDoc = await getDoc(denunciadoRef);
+              denunciado = denunciadoDoc.exists() ? { id: denunciadoDoc.id, ...denunciadoDoc.data() } : null;
+            }
+
+            return {
+              ...denuncia,
+              denunciante,
+              denunciado
+            };
+          } catch (error) {
+            console.error(`Erro ao buscar detalhes da denúncia ${denuncia.id}:`, error);
+            return denuncia;
+          }
+        })
+      );
+
+      return { success: true, data: denunciasComDetalhes };
+    } catch (error: any) {
+      console.error('Erro ao buscar denúncias com detalhes:', error);
+      return { success: false, error: error.message || 'Erro ao buscar denúncias' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return {
+    loading,
+    criarDenuncia,
+    buscarDenuncias,
+    buscarDenunciasComDetalhes,
+    atualizarStatusDenuncia,
+    contarDenuncias,
+    aplicarAcoesAutomaticas
+  };
+};
+
+/**
+ * Hook useAgendamentos - Gerenciamento de Agendamentos e Disponibilidade
+ * 
+ * Gerencia agendamentos de serviços entre clientes e profissionais:
+ * - Criar agendamento (cliente agenda horário)
+ * - Buscar agendamentos (cliente ou profissional)
+ * - Atualizar status do agendamento
+ * - Cancelar agendamento
+ * - Gerenciar disponibilidade do profissional
+ * - Verificar horários disponíveis
+ * 
+ * Características:
+ * - Validação de conflitos de horário
+ * - Status: agendado, confirmado, cancelado, concluido
+ * - Suporte a lembretes automáticos
+ * 
+ * @returns Objeto com funções de gerenciamento de agendamentos e disponibilidade
+ */
+export const useAgendamentos = () => {
+  const { db } = useFirebaseContext();
+  const [loading, setLoading] = useState(false);
+
+  /**
+   * Define disponibilidade de um profissional para uma data/horário
+   */
+  const definirDisponibilidade = async (
+    profissionalId: string,
+    data: Date,
+    horaInicio: string,
+    horaFim: string,
+    disponivel: boolean = true,
+    intervaloMinutos: number = 30
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Cria ID único baseado em profissionalId + data (formato YYYY-MM-DD)
+      const dataStr = data.toISOString().split('T')[0];
+      const disponibilidadeId = `${profissionalId}_${dataStr}`;
+
+      const disponibilidadeRef = doc(db, 'disponibilidades', disponibilidadeId);
+      
+      await setDoc(disponibilidadeRef, {
+        id: disponibilidadeId,
+        profissionalId,
+        data: data,
+        horaInicio,
+        horaFim,
+        disponivel,
+        intervaloMinutos,
+        atualizadoEm: new Date(),
+        criadoEm: new Date()
+      }, { merge: true });
+
+      return { success: true, id: disponibilidadeId };
+    } catch (error: any) {
+      console.error('Erro ao definir disponibilidade:', error);
+      return { success: false, error: error.message || 'Erro ao definir disponibilidade' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Busca disponibilidade de um profissional para uma data
+   */
+  const buscarDisponibilidade = async (profissionalId: string, data: Date) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      const dataStr = data.toISOString().split('T')[0];
+      const disponibilidadeId = `${profissionalId}_${dataStr}`;
+      const disponibilidadeRef = doc(db, 'disponibilidades', disponibilidadeId);
+      const disponibilidadeDoc = await getDoc(disponibilidadeRef);
+
+      if (disponibilidadeDoc.exists()) {
+        const data = disponibilidadeDoc.data();
+        return {
+          success: true,
+          data: {
+            id: disponibilidadeDoc.id,
+            ...data,
+            data: data.data?.toDate ? data.data.toDate() : new Date(data.data)
+          }
+        };
+      }
+
+      return { success: true, data: null };
+    } catch (error: any) {
+      console.error('Erro ao buscar disponibilidade:', error);
+      return { success: false, error: error.message || 'Erro ao buscar disponibilidade' };
+    }
+  };
+
+  /**
+   * Busca horários disponíveis de um profissional para uma data
+   * Considera a disponibilidade configurada e agendamentos existentes
+   */
+  const buscarHorariosDisponiveis = async (
+    profissionalId: string,
+    data: Date
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      // Busca disponibilidade configurada
+      const disponibilidadeResult = await buscarDisponibilidade(profissionalId, data);
+      if (!disponibilidadeResult.success || !disponibilidadeResult.data || !disponibilidadeResult.data.disponivel) {
+        return { success: true, data: [] };
+      }
+
+      const disponibilidade = disponibilidadeResult.data;
+      const horaInicio = disponibilidade.horaInicio; // formato HH:mm
+      const horaFim = disponibilidade.horaFim; // formato HH:mm
+      const intervalo = disponibilidade.intervaloMinutos || 30;
+
+      // Busca agendamentos confirmados/agendados para esta data
+      const inicioDoDia = new Date(data);
+      inicioDoDia.setHours(0, 0, 0, 0);
+      const fimDoDia = new Date(data);
+      fimDoDia.setHours(23, 59, 59, 999);
+
+      const qAgendamentos = query(
+        collection(db, 'agendamentos'),
+        where('profissionalId', '==', profissionalId),
+        where('dataHora', '>=', inicioDoDia),
+        where('dataHora', '<=', fimDoDia),
+        where('status', 'in', ['agendado', 'confirmado'])
+      );
+
+      const agendamentosSnapshot = await getDocs(qAgendamentos);
+      const agendamentos = agendamentosSnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        dataHora: doc.data().dataHora?.toDate ? doc.data().dataHora.toDate() : new Date(doc.data().dataHora)
+      }));
+
+      // Gera lista de horários disponíveis
+      const horariosDisponiveis: Date[] = [];
+      const [horaIni, minutoIni] = horaInicio.split(':').map(Number);
+      const [horaFin, minutoFin] = horaFim.split(':').map(Number);
+
+      let horaAtual = new Date(data);
+      horaAtual.setHours(horaIni, minutoIni, 0, 0);
+      
+      const horaFinal = new Date(data);
+      horaFinal.setHours(horaFin, minutoFin, 0, 0);
+
+      while (horaAtual < horaFinal) {
+        // Verifica se não conflita com agendamentos existentes
+        const conflito = agendamentos.some((agendamento: any) => {
+          const agendamentoData = new Date(agendamento.dataHora);
+          const diferencaMinutos = Math.abs(
+            (horaAtual.getTime() - agendamentoData.getTime()) / (1000 * 60)
+          );
+          const duracaoAgendamento = agendamento.duracaoMinutos || 60;
+          return diferencaMinutos < duracaoAgendamento;
+        });
+
+        if (!conflito) {
+          horariosDisponiveis.push(new Date(horaAtual));
+        }
+
+        // Avança intervalo
+        horaAtual.setMinutes(horaAtual.getMinutes() + intervalo);
+      }
+
+      return { success: true, data: horariosDisponiveis };
+    } catch (error: any) {
+      console.error('Erro ao buscar horários disponíveis:', error);
+      return { success: false, error: error.message || 'Erro ao buscar horários disponíveis' };
+    }
+  };
+
+  /**
+   * Cria novo agendamento
+   */
+  const criarAgendamento = async (dadosAgendamento: {
+    profissionalId: string;
+    clienteId: string;
+    dataHora: Date;
+    duracaoMinutos?: number;
+    servico?: string;
+    descricao?: string;
+    endereco?: string;
+  }) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      // Verifica se o horário está disponível
+      const horariosResult = await buscarHorariosDisponiveis(
+        dadosAgendamento.profissionalId,
+        dadosAgendamento.dataHora
+      );
+
+      if (!horariosResult.success) {
+        return { success: false, error: horariosResult.error || 'Erro ao verificar disponibilidade' };
+      }
+
+      // Verifica se o horário solicitado está na lista de disponíveis
+      const horarioEncontrado = horariosResult.data?.some(horario => {
+        return Math.abs(horario.getTime() - dadosAgendamento.dataHora.getTime()) < 60000; // tolerância de 1 minuto
+      });
+
+      if (!horarioEncontrado) {
+        return { success: false, error: 'Horário não disponível' };
+      }
+
+      // Cria o agendamento
+      const docRef = await addDoc(collection(db, 'agendamentos'), {
+        ...dadosAgendamento,
+        status: 'agendado',
+        duracaoMinutos: dadosAgendamento.duracaoMinutos || 60,
+        criadoEm: new Date(),
+        atualizadoEm: new Date(),
+        lembretesEnviados: {
+          cliente24h: false,
+          cliente1h: false,
+          profissional24h: false,
+          profissional1h: false
+        }
+      });
+
+      return { success: true, id: docRef.id };
+    } catch (error: any) {
+      console.error('Erro ao criar agendamento:', error);
+      return { success: false, error: error.message || 'Erro ao criar agendamento' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Busca agendamentos com filtros
+   */
+  const buscarAgendamentos = async (filtros: {
+    profissionalId?: string;
+    clienteId?: string;
+    status?: 'agendado' | 'confirmado' | 'cancelado' | 'concluido';
+    dataInicio?: Date;
+    dataFim?: Date;
+  }) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      let q = query(collection(db, 'agendamentos'));
+
+      if (filtros.profissionalId) {
+        q = query(q, where('profissionalId', '==', filtros.profissionalId));
+      }
+
+      if (filtros.clienteId) {
+        q = query(q, where('clienteId', '==', filtros.clienteId));
+      }
+
+      if (filtros.status) {
+        q = query(q, where('status', '==', filtros.status));
+      }
+
+      if (filtros.dataInicio) {
+        q = query(q, where('dataHora', '>=', filtros.dataInicio));
+      }
+
+      if (filtros.dataFim) {
+        q = query(q, where('dataHora', '<=', filtros.dataFim));
+      }
+
+      const querySnapshot = await getDocs(q);
+      const dados = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        dataHora: doc.data().dataHora?.toDate ? doc.data().dataHora.toDate() : new Date(doc.data().dataHora),
+        criadoEm: doc.data().criadoEm?.toDate ? doc.data().criadoEm.toDate() : new Date(doc.data().criadoEm || 0),
+        atualizadoEm: doc.data().atualizadoEm?.toDate ? doc.data().atualizadoEm.toDate() : new Date(doc.data().atualizadoEm || 0)
+      }));
+
+      // Ordena por data/hora (mais próximo primeiro)
+      dados.sort((a: any, b: any) => a.dataHora.getTime() - b.dataHora.getTime());
+
+      return { success: true, data: dados };
+    } catch (error: any) {
+      console.error('Erro ao buscar agendamentos:', error);
+      return { success: false, error: error.message || 'Erro ao buscar agendamentos' };
+    }
+  };
+
+  /**
+   * Atualiza status do agendamento
+   */
+  const atualizarStatusAgendamento = async (
+    agendamentoId: string,
+    status: 'agendado' | 'confirmado' | 'cancelado' | 'concluido',
+    canceladoPor?: 'cliente' | 'profissional',
+    motivoCancelamento?: string
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    setLoading(true);
+    try {
+      const updateData: any = {
+        status,
+        atualizadoEm: new Date()
+      };
+
+      if (status === 'cancelado') {
+        updateData.canceladoPor = canceladoPor;
+        updateData.motivoCancelamento = motivoCancelamento || '';
+      }
+
+      await updateDoc(doc(db, 'agendamentos', agendamentoId), updateData);
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao atualizar status do agendamento:', error);
+      return { success: false, error: error.message || 'Erro ao atualizar agendamento' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Marca lembrete como enviado
+   */
+  const marcarLembreteEnviado = async (
+    agendamentoId: string,
+    tipoLembrete: 'cliente24h' | 'cliente1h' | 'profissional24h' | 'profissional1h'
+  ) => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      const agendamentoRef = doc(db, 'agendamentos', agendamentoId);
+      const agendamentoDoc = await getDoc(agendamentoRef);
+
+      if (!agendamentoDoc.exists()) {
+        return { success: false, error: 'Agendamento não encontrado' };
+      }
+
+      const lembretesEnviados = agendamentoDoc.data().lembretesEnviados || {};
+      lembretesEnviados[tipoLembrete] = true;
+
+      await updateDoc(agendamentoRef, {
+        lembretesEnviados,
+        atualizadoEm: new Date()
+      });
+
+      return { success: true };
+    } catch (error: any) {
+      console.error('Erro ao marcar lembrete:', error);
+      return { success: false, error: error.message || 'Erro ao marcar lembrete' };
+    }
+  };
+
+  /**
+   * Busca agendamentos que precisam de lembretes
+   */
+  const buscarAgendamentosParaLembrete = async () => {
+    if (!db) {
+      return { success: false, error: 'Firebase não foi inicializado' };
+    }
+
+    try {
+      const agora = new Date();
+      const em24h = new Date(agora.getTime() + 24 * 60 * 60 * 1000);
+      const em1h = new Date(agora.getTime() + 60 * 60 * 1000);
+
+      // Busca agendamentos confirmados ou agendados nas próximas 24h
+      const q = query(
+        collection(db, 'agendamentos'),
+        where('status', 'in', ['agendado', 'confirmado']),
+        where('dataHora', '>=', agora),
+        where('dataHora', '<=', em24h)
+      );
+
+      const querySnapshot = await getDocs(q);
+      const agendamentos = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        dataHora: doc.data().dataHora?.toDate ? doc.data().dataHora.toDate() : new Date(doc.data().dataHora),
+        lembretesEnviados: doc.data().lembretesEnviados || {}
+      }));
+
+      // Filtra agendamentos que precisam de lembretes
+      const agendamentosParaLembrete24h = agendamentos.filter((ag: any) => {
+        const diferencaHoras = (ag.dataHora.getTime() - agora.getTime()) / (1000 * 60 * 60);
+        return diferencaHoras <= 24 && diferencaHoras > 23 && !ag.lembretesEnviados.cliente24h;
+      });
+
+      const agendamentosParaLembrete1h = agendamentos.filter((ag: any) => {
+        const diferencaHoras = (ag.dataHora.getTime() - agora.getTime()) / (1000 * 60 * 60);
+        return diferencaHoras <= 1 && diferencaHoras > 0.9 && !ag.lembretesEnviados.cliente1h;
+      });
+
+      return {
+        success: true,
+        data: {
+          lembrete24h: agendamentosParaLembrete24h,
+          lembrete1h: agendamentosParaLembrete1h
+        }
+      };
+    } catch (error: any) {
+      console.error('Erro ao buscar agendamentos para lembrete:', error);
+      return { success: false, error: error.message || 'Erro ao buscar agendamentos' };
+    }
+  };
+
+  return {
+    loading,
+    definirDisponibilidade,
+    buscarDisponibilidade,
+    buscarHorariosDisponiveis,
+    criarAgendamento,
+    buscarAgendamentos,
+    atualizarStatusAgendamento,
+    marcarLembreteEnviado,
+    buscarAgendamentosParaLembrete
   };
 };

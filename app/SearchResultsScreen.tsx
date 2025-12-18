@@ -19,9 +19,10 @@ import {
     TouchableWithoutFeedback,
     View,
 } from 'react-native';
-import { useProfissionais } from '../hooks/useFirebase';
+import { useProfissionais, useFavoritos, useAuth } from '../hooks/useFirebase';
 import { useFirebaseContext } from '../config/FirebaseProvider';
 import { collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import * as Haptics from 'expo-haptics';
 
 // Componente da tela de resultados de busca
 // Exibe profissionais filtrados e permite ordenação e favoritar
@@ -29,6 +30,8 @@ export default function SearchResultsScreen() {
   const params = useLocalSearchParams();
   const { db } = useFirebaseContext();
   const { profissionais, buscarProfissionais, buscarCidadesDisponiveis, loading: profissionaisLoading } = useProfissionais();
+  const { user } = useAuth();
+  const { favoritarProfissional, desfavoritarProfissional, buscarFavoritos, loading: favoritosLoading } = useFavoritos();
   
   // Estado do termo de busca (inicializado com parâmetro da rota)
   const termoInicial = (params.termo as string) || '';
@@ -125,6 +128,19 @@ export default function SearchResultsScreen() {
     };
     carregarCidades();
   }, [buscarCidadesDisponiveis]);
+
+  // Carrega favoritos do usuário quando o componente monta
+  useEffect(() => {
+    const carregarFavoritos = async () => {
+      if (!user?.uid) return;
+      const resultado = await buscarFavoritos(user.uid);
+      if (resultado.success && resultado.data) {
+        const favoritosIds = resultado.data.map((fav: any) => fav.profissionalId);
+        setFavoritos(favoritosIds);
+      }
+    };
+    carregarFavoritos();
+  }, [user?.uid, buscarFavoritos]);
 
 
   // Filtra e ordena profissionais por nota de avaliação (memoizado para performance)
@@ -237,7 +253,13 @@ export default function SearchResultsScreen() {
   }, [fadeAnim, slideAnim, cardAnimations, ordenacaoAscendente, profissionaisOrdenados]);
 
   // Função que adiciona ou remove um profissional dos favoritos
-  const toggleFavorito = (id: string) => {
+  const toggleFavorito = async (id: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (!user?.uid) {
+      Alert.alert('Aviso', 'Você precisa estar logado para favoritar profissionais');
+      return;
+    }
+
     // Cria animação se não existir
     if (!cardAnimations[id]) {
       cardAnimations[id] = new Animated.Value(1);
@@ -246,23 +268,38 @@ export default function SearchResultsScreen() {
     // Animação visual ao favoritar/desfavoritar
     Animated.sequence([
       Animated.timing(cardAnimations[id], {
-        toValue: 1.1,
+        toValue: 1.08,
         duration: 100,
         useNativeDriver: true,
       }),
-      Animated.timing(cardAnimations[id], {
+      Animated.spring(cardAnimations[id], {
         toValue: 1,
-        duration: 100,
+        friction: 3,
+        tension: 40,
         useNativeDriver: true,
       }),
     ]).start();
 
-    // Atualiza a lista de favoritos
-    setFavoritos(prev => 
-      prev.includes(id) 
-        ? prev.filter(favId => favId !== id) // Remove se já está nos favoritos
-        : [...prev, id] // Adiciona se não está
-    );
+    // Verifica se já está favoritado
+    const jaFavoritado = favoritos.includes(id);
+    
+    if (jaFavoritado) {
+      // Remove dos favoritos
+      const resultado = await desfavoritarProfissional(user.uid, id);
+      if (resultado.success) {
+        setFavoritos(prev => prev.filter(favId => favId !== id));
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao remover dos favoritos');
+      }
+    } else {
+      // Adiciona aos favoritos
+      const resultado = await favoritarProfissional(user.uid, id);
+      if (resultado.success) {
+        setFavoritos(prev => [...prev, id]);
+      } else {
+        Alert.alert('Erro', resultado.error || 'Erro ao adicionar aos favoritos');
+      }
+    }
   };
 
   const handleSearchFocus = () => {
@@ -283,16 +320,18 @@ export default function SearchResultsScreen() {
 
   // Handler para o botão "Contratar" - abre modal de compartilhamento
   const handleContratar = (item: any) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Animação visual do card
     Animated.sequence([
       Animated.timing(cardAnimations[item.id], {
-        toValue: 0.95,
+        toValue: 0.92,
         duration: 100,
         useNativeDriver: true,
       }),
-      Animated.timing(cardAnimations[item.id], {
+      Animated.spring(cardAnimations[item.id], {
         toValue: 1,
-        duration: 100,
+        friction: 3,
+        tension: 40,
         useNativeDriver: true,
       }),
     ]).start(() => {
@@ -793,18 +832,20 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     backgroundColor: '#fff',
-    borderRadius: 20,
+    borderRadius: 24,
     marginBottom: 20,
     padding: 20,
     alignItems: 'center',
-    shadowColor: '#000',
+    shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 6,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOpacity: 0.15,
+    shadowRadius: 14,
+    elevation: 8,
+    borderWidth: 1.5,
+    borderColor: 'rgba(217, 121, 4, 0.1)',
   },
   image: {
     width: 80,
@@ -813,6 +854,14 @@ const styles = StyleSheet.create({
     marginRight: 15,
     borderWidth: 3,
     borderColor: '#D97904',
+    shadowColor: '#D97904',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
   },
   cardInfo: {
     flex: 1,
@@ -881,17 +930,17 @@ const styles = StyleSheet.create({
   },
   button: {
     backgroundColor: '#D97904',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 25,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    borderRadius: 28,
     shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 2,
+      height: 4,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 5,
   },
   buttonText: {
     color: '#fff',

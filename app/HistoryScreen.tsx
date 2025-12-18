@@ -17,6 +17,8 @@ import {
     View
 } from 'react-native';
 import { useAuth, useSolicitacoes, useProfissionais, useAvaliacoes, useUsuarios, useMensagens } from '../hooks/useFirebase';
+import { useFirebaseContext } from '../config/FirebaseProvider';
+import { doc, getDoc } from 'firebase/firestore';
 
 // Define os possíveis status que um serviço pode ter
 type StatusServico = 'aprovado' | 'rejeitado' | 'pendente';
@@ -197,6 +199,7 @@ export default function HistoryScreen() {
   // Hook para navegação entre telas
   const router = useRouter();
   const { user } = useAuth();
+  const { db } = useFirebaseContext();
   const { buscarSolicitacoesUsuario, buscarSolicitacoesProfissional } = useSolicitacoes();
   const { profissionais, verificarSeEhProfissional, buscarProfissionais } = useProfissionais();
   const { criarAvaliacao, buscarAvaliacoesProfissional } = useAvaliacoes();
@@ -1021,21 +1024,43 @@ export default function HistoryScreen() {
             <TouchableOpacity 
               style={styles.chatButton}
               onPress={async () => {
-                const profissionalId = (servico as any).profissionalId;
-                if (user?.uid && profissionalId) {
-                  const resultado = await criarOuObterConversa(user.uid, profissionalId, (servico as any).solicitacaoId);
-                  if (resultado.success && resultado.conversaId) {
-                    router.push({
-                      pathname: '/ChatScreen',
-                      params: {
-                        conversaId: resultado.conversaId,
-                        outroUsuarioId: profissionalId,
-                        outroUsuarioNome: servico.profissional,
-                        outroUsuarioTipo: 'profissional',
-                      },
-                    });
-                  } else {
-                    Alert.alert('Erro', 'Não foi possível abrir o chat');
+                const profissionalDocId = (servico as any).profissionalId;
+                if (user?.uid && profissionalDocId && db) {
+                  try {
+                    // Busca o documento do profissional para obter o userId
+                    const profissionalRef = doc(db, 'profissionais', profissionalDocId);
+                    const profissionalDoc = await getDoc(profissionalRef);
+                    
+                    if (!profissionalDoc.exists()) {
+                      Alert.alert('Erro', 'Profissional não encontrado');
+                      return;
+                    }
+                    
+                    const profissionalData = profissionalDoc.data();
+                    const profissionalUserId = profissionalData.userId;
+                    
+                    if (!profissionalUserId) {
+                      Alert.alert('Erro', 'Não foi possível identificar o profissional');
+                      return;
+                    }
+                    
+                    const resultado = await criarOuObterConversa(user.uid, profissionalUserId, (servico as any).solicitacaoId);
+                    if (resultado.success && resultado.conversaId) {
+                      router.push({
+                        pathname: '/ChatScreen',
+                        params: {
+                          conversaId: resultado.conversaId,
+                          outroUsuarioId: profissionalUserId,
+                          outroUsuarioNome: servico.profissional,
+                          outroUsuarioTipo: 'profissional',
+                        },
+                      });
+                    } else {
+                      Alert.alert('Erro', resultado.error || 'Não foi possível abrir o chat');
+                    }
+                  } catch (error: any) {
+                    console.error('Erro ao abrir chat:', error);
+                    Alert.alert('Erro', 'Não foi possível abrir o chat: ' + (error.message || 'Erro desconhecido'));
                   }
                 }
               }}
@@ -1422,6 +1447,24 @@ export default function HistoryScreen() {
                         ))}
                       </View>
                     )}
+
+                    <TouchableOpacity
+                      style={[styles.modalButton, styles.modalButtonDenunciar]}
+                      onPress={() => {
+                        if (!clienteSelecionado) return;
+                        fecharModalCliente();
+                        router.push({
+                          pathname: '/ReportClientScreen',
+                          params: {
+                            clienteId: (clienteSelecionado as any).userId || (clienteSelecionado as any).id || '',
+                            clienteNome: clienteSelecionado.nome || 'Cliente',
+                          },
+                        });
+                      }}
+                    >
+                      <Ionicons name="flag-outline" size={18} color="#dc3545" />
+                      <Text style={styles.modalButtonDenunciarText}>Denunciar Cliente</Text>
+                    </TouchableOpacity>
 
                     <TouchableOpacity
                       style={[styles.modalButton, styles.modalButtonConfirm]}
@@ -2057,6 +2100,23 @@ const styles = StyleSheet.create({
     borderColor: '#ddd',
   },
   // Botão confirmar: fundo laranja
+  modalButtonDenunciar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+    borderWidth: 2,
+    borderColor: '#dc3545',
+    paddingVertical: 14,
+    borderRadius: 12,
+    marginBottom: 12,
+    gap: 8,
+  },
+  modalButtonDenunciarText: {
+    color: '#dc3545',
+    fontWeight: '600',
+    fontSize: 16,
+  },
   modalButtonConfirm: {
     backgroundColor: '#D97904',
     shadowColor: '#D97904',

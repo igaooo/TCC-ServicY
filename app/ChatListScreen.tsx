@@ -25,6 +25,7 @@ import {
   View,
 } from 'react-native';
 import { useAuth, useMensagens, useUsuarios, useProfissionais } from '../hooks/useFirebase';
+import * as Haptics from 'expo-haptics';
 
 // Interface para conversa formatada
 interface ConversaFormatada {
@@ -54,6 +55,7 @@ export default function ChatListScreen() {
   // Animações
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
+  const cardAnimations = useRef<{ [key: string]: Animated.Value }>({}).current;
   
   // Refs
   const unsubscribeRef = useRef<(() => void) | null>(null);
@@ -167,6 +169,7 @@ export default function ChatListScreen() {
     };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
+
   // Formata data da última mensagem
   const formatarData = (data: Date) => {
     const agora = new Date();
@@ -222,11 +225,19 @@ export default function ChatListScreen() {
               Suas mensagens
             </Text>
           </View>
-          <View style={styles.headerIconWrapper}>
-            <TouchableOpacity onPress={() => router.push('/ChatSearchScreen')}>
+          <View style={styles.headerIconsContainer}>
+            <TouchableOpacity 
+              style={styles.searchIconButton}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push('/ChatSearchScreen');
+              }}
+            >
               <Ionicons name="search" size={24} color="#fff" />
             </TouchableOpacity>
-            <Ionicons name="chatbubbles" size={32} color="#fff" style={{ marginLeft: 12 }} />
+            <View style={styles.headerIconWrapper}>
+              <Ionicons name="chatbubbles" size={32} color="#fff" />
+            </View>
           </View>
         </Animated.View>
       </LinearGradient>
@@ -257,12 +268,42 @@ export default function ChatListScreen() {
           <FlatList
             data={conversas}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.conversaCard}
-                onPress={() => abrirChat(item)}
-                activeOpacity={0.7}
-              >
+            renderItem={({ item, index }) => {
+              if (!cardAnimations[item.id]) {
+                cardAnimations[item.id] = new Animated.Value(0);
+                Animated.timing(cardAnimations[item.id], {
+                  toValue: 1,
+                  duration: 400,
+                  delay: index * 80,
+                  useNativeDriver: true,
+                }).start();
+              }
+              
+              return (
+                <Animated.View
+                  style={{
+                    opacity: cardAnimations[item.id],
+                    transform: [
+                      {
+                        translateY: cardAnimations[item.id].interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [30, 0],
+                        }),
+                      },
+                      {
+                        scale: cardAnimations[item.id].interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.95, 1],
+                        }),
+                      },
+                    ],
+                  }}
+                >
+                  <TouchableOpacity
+                    style={styles.conversaCard}
+                    onPress={() => abrirChat(item)}
+                    activeOpacity={0.7}
+                  >
                 <View style={styles.conversaAvatar}>
                   <Ionicons 
                     name={item.outroUsuarioTipo === 'profissional' ? 'briefcase' : 'person'} 
@@ -293,7 +334,9 @@ export default function ChatListScreen() {
                   </View>
                 </View>
               </TouchableOpacity>
-            )}
+                </Animated.View>
+              );
+            }}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
           />
@@ -333,6 +376,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: 'rgba(255, 255, 255, 0.8)',
     marginTop: 6,
+  },
+  headerIconsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  searchIconButton: {
+    padding: 8,
   },
   headerIconWrapper: {
     width: 48,
@@ -383,27 +434,32 @@ const styles = StyleSheet.create({
   conversaCard: {
     flexDirection: 'row',
     backgroundColor: '#fff',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
     marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-    borderWidth: 1,
-    borderColor: '#f0f0f0',
+    shadowColor: '#D97904',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 5,
+    borderWidth: 1.5,
+    borderColor: 'rgba(217, 121, 4, 0.1)',
   },
   conversaAvatar: {
     width: 56,
     height: 56,
     borderRadius: 28,
     backgroundColor: '#fff',
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: '#D97904',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
+    shadowColor: '#D97904',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
   },
   conversaContent: {
     flex: 1,
@@ -438,13 +494,18 @@ const styles = StyleSheet.create({
   },
   badgeNaoLidas: {
     backgroundColor: '#dc3545',
-    borderRadius: 12,
-    minWidth: 24,
-    height: 24,
+    borderRadius: 14,
+    minWidth: 26,
+    height: 26,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 8,
     marginLeft: 8,
+    shadowColor: '#dc3545',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 4,
   },
   badgeNaoLidasText: {
     color: '#fff',

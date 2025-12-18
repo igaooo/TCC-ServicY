@@ -19,7 +19,7 @@
 
 import { useEffect, useRef } from 'react';
 import { Alert, Platform } from 'react-native';
-import { useAuth, useMensagens } from './useFirebase';
+import { useAuth, useMensagens, useFavoritos, useAgendamentos } from './useFirebase';
 
 // Importação condicional de expo-notifications
 let Notifications: any = null;
@@ -39,9 +39,13 @@ interface NotificacaoMensagem {
 export const useNotificacoes = () => {
   const { user } = useAuth();
   const { buscarConversasTempoReal, buscarMensagens } = useMensagens();
+  const { monitorarDisponibilidadeFavoritos } = useFavoritos();
+  const { buscarAgendamentosParaLembrete, marcarLembreteEnviado, buscarAgendamentos } = useAgendamentos();
   const listenersRef = useRef<Map<string, () => void>>(new Map());
   const ultimasMensagensRef = useRef<Map<string, string>>(new Map());
   const ativoRef = useRef(false);
+  const listenerFavoritosRef = useRef<(() => void) | null>(null);
+  const intervalLembretesRef = useRef<NodeJS.Timeout | null>(null);
 
   /**
    * Solicita permissões para notificações
@@ -182,11 +186,25 @@ export const useNotificacoes = () => {
       });
     });
 
+    // Inicia listener de favoritos
+    const cleanupFavoritos = iniciarListenerFavoritos();
+
+    // Inicia lembretes de agendamentos
+    iniciarLembretesAgendamentos();
+
     return () => {
       unsubscribeConversas();
       listenersRef.current.forEach((unsubscribe) => unsubscribe());
       listenersRef.current.clear();
       ultimasMensagensRef.current.clear();
+      if (cleanupFavoritos) {
+        cleanupFavoritos();
+      }
+      if (listenerFavoritosRef.current) {
+        listenerFavoritosRef.current();
+        listenerFavoritosRef.current = null;
+      }
+      pararLembretesAgendamentos();
       ativoRef.current = false;
     };
   };
@@ -199,6 +217,132 @@ export const useNotificacoes = () => {
     listenersRef.current.forEach((unsubscribe) => unsubscribe());
     listenersRef.current.clear();
     ultimasMensagensRef.current.clear();
+    if (listenerFavoritosRef.current) {
+      listenerFavoritosRef.current();
+      listenerFavoritosRef.current = null;
+    }
+    pararLembretesAgendamentos();
+  };
+
+  /**
+   * Inicia listener para monitorar disponibilidade de favoritos
+   * @returns Função de cleanup ou undefined
+   */
+  const iniciarListenerFavoritos = (): (() => void) | undefined => {
+    if (!user?.uid || !ativoRef.current) {
+      return undefined;
+    }
+
+    // Para listener anterior se existir
+    if (listenerFavoritosRef.current) {
+      listenerFavoritosRef.current();
+    }
+
+    // Inicia novo listener
+    listenerFavoritosRef.current = monitorarDisponibilidadeFavoritos(
+      user.uid,
+      (info) => {
+        if (info.disponivel) {
+          mostrarNotificacao(
+            'Profissional disponível!',
+            `${info.nome} está disponível agora`,
+            { profissionalId: info.profissionalId, tipo: 'favorito_disponivel' }
+          ).catch(console.error);
+        }
+      }
+    );
+
+    return listenerFavoritosRef.current;
+  };
+
+  /**
+   * Verifica e envia lembretes de agendamentos
+   */
+  const verificarLembretesAgendamentos = async () => {
+    if (!user?.uid) return;
+
+    try {
+      // Busca agendamentos do usuário (como cliente)
+      const agendamentosClienteResult = await buscarAgendamentos({
+        clienteId: user.uid,
+        status: 'agendado',
+      });
+
+      if (!agendamentosClienteResult.success || !agendamentosClienteResult.data) return;
+
+      const agora = new Date();
+      const agendamentosCliente = agendamentosClienteResult.data;
+
+      // Filtra e envia lembretes de 24h
+      for (const agendamento of agendamentosCliente) {
+        const dataHora = new Date(agendamento.dataHora);
+        const diferencaHoras = (dataHora.getTime() - agora.getTime()) / (1000 * 60 * 60);
+        const lembretesEnviados = agendamento.lembretesEnviados || {};
+
+        // Lembrete 24h antes
+        if (diferencaHoras <= 24 && diferencaHoras > 23 && !lembretesEnviados.cliente24h) {
+          const dataFormatada = dataHora.toLocaleDateString('pt-BR', {
+            day: 'numeric',
+            month: 'long',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+
+          await mostrarNotificacao(
+            'Lembrete de Agendamento',
+            `Você tem um agendamento amanhã às ${dataFormatada}`,
+            { agendamentoId: agendamento.id, tipo: 'lembrete_agendamento_24h' }
+          );
+
+          await marcarLembreteEnviado(agendamento.id, 'cliente24h');
+        }
+
+        // Lembrete 1h antes
+        if (diferencaHoras <= 1 && diferencaHoras > 0.9 && !lembretesEnviados.cliente1h) {
+          const horaFormatada = dataHora.toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+
+          await mostrarNotificacao(
+            'Lembrete de Agendamento',
+            `Você tem um agendamento em 1 hora (${horaFormatada})`,
+            { agendamentoId: agendamento.id, tipo: 'lembrete_agendamento_1h' }
+          );
+
+          await marcarLembreteEnviado(agendamento.id, 'cliente1h');
+        }
+      }
+    } catch (error) {
+      console.error('Erro ao verificar lembretes de agendamentos:', error);
+    }
+  };
+
+  /**
+   * Inicia verificação periódica de lembretes de agendamentos
+   */
+  const iniciarLembretesAgendamentos = () => {
+    if (intervalLembretesRef.current) {
+      return; // Já está rodando
+    }
+
+    // Verifica a cada 15 minutos
+    intervalLembretesRef.current = setInterval(() => {
+      verificarLembretesAgendamentos();
+    }, 15 * 60 * 1000);
+
+    // Executa imediatamente na primeira vez
+    verificarLembretesAgendamentos();
+  };
+
+  /**
+   * Para verificação de lembretes de agendamentos
+   */
+  const pararLembretesAgendamentos = () => {
+    if (intervalLembretesRef.current) {
+      clearInterval(intervalLembretesRef.current);
+      intervalLembretesRef.current = null;
+    }
   };
 
   // Solicita permissões e registra token ao montar
@@ -218,6 +362,10 @@ export const useNotificacoes = () => {
     mostrarNotificacao,
     solicitarPermissoes,
     registrarToken,
+    iniciarListenerFavoritos,
+    iniciarLembretesAgendamentos,
+    pararLembretesAgendamentos,
+    verificarLembretesAgendamentos,
   };
 };
 

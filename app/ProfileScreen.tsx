@@ -20,6 +20,7 @@ import {
     View,
 } from 'react-native';
 import { useAuth, useUsuarios, useProfissionais } from '../hooks/useFirebase';
+import * as Haptics from 'expo-haptics';
 
 // Componente da tela de perfil do usuário
 // Permite visualizar e editar informações pessoais
@@ -177,6 +178,8 @@ export default function ProfileScreen() {
     carregarPerfilUsuario();
   }, [user?.uid, authLoading, carregarPerfilUsuario]);
 
+  // Removido - favoritos agora estão em tela separada
+
   useEffect(() => {
     // Animação de entrada
     Animated.parallel([
@@ -201,6 +204,7 @@ export default function ProfileScreen() {
 
   // Função que abre o seletor de imagens para escolher foto de perfil
   const escolherImagem = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     // Animação visual do botão da câmera
     Animated.sequence([
       Animated.timing(cameraScaleAnim, {
@@ -208,9 +212,10 @@ export default function ProfileScreen() {
         duration: 100,
         useNativeDriver: true,
       }),
-      Animated.timing(cameraScaleAnim, {
+      Animated.spring(cameraScaleAnim, {
         toValue: 1,
-        duration: 100,
+        friction: 3,
+        tension: 40,
         useNativeDriver: true,
       }),
     ]).start();
@@ -225,6 +230,7 @@ export default function ProfileScreen() {
 
     if (!resultado.canceled) {
       setImagem(resultado.assets[0].uri);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       // Animação visual quando a imagem é alterada
       Animated.sequence([
         Animated.timing(imageScaleAnim, {
@@ -232,9 +238,10 @@ export default function ProfileScreen() {
           duration: 200,
           useNativeDriver: true,
         }),
-        Animated.timing(imageScaleAnim, {
+        Animated.spring(imageScaleAnim, {
           toValue: 1,
-          duration: 200,
+          friction: 4,
+          tension: 40,
           useNativeDriver: true,
         }),
       ]).start();
@@ -250,22 +257,25 @@ export default function ProfileScreen() {
 
     // Validação do nome obrigatório
     if (!nome.trim()) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Erro', 'Nome é obrigatório');
       return;
     }
 
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setSalvando(true);
     
     // Animação visual do botão
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
-        toValue: 0.95,
+        toValue: 0.92,
         duration: 100,
         useNativeDriver: true,
       }),
-      Animated.timing(buttonScaleAnim, {
+      Animated.spring(buttonScaleAnim, {
         toValue: 1,
-        duration: 100,
+        friction: 3,
+        tension: 40,
         useNativeDriver: true,
       }),
     ]).start();
@@ -350,6 +360,7 @@ export default function ProfileScreen() {
   };
 
   const handleLogout = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     Alert.alert(
       'Sair',
       'Tem certeza que deseja sair da sua conta?',
@@ -359,6 +370,7 @@ export default function ProfileScreen() {
           text: 'Sair', 
           style: 'destructive',
           onPress: async () => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
             const resultado = await logout();
             if (resultado.success) {
               router.replace('/LoginScreen');

@@ -18,6 +18,7 @@ import {
     View,
 } from 'react-native';
 import { useAuth, useSolicitacoes, useUsuarios, useAvaliacoes } from '../hooks/useFirebase';
+import * as Haptics from 'expo-haptics';
 
 // Mapeamento de imagens mockadas por ID do profissional
 const imagensMockadas: { [key: string]: any } = {
@@ -201,26 +202,30 @@ export default function RequestContactScreen() {
   const enviarSolicitacao = async () => {
     // Validação: verifica se o usuário está logado
     if (!user) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Erro', 'Você precisa estar logado para enviar uma solicitação');
       return;
     }
 
     // Validação: verifica se há mensagem
     if (!mensagem.trim()) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Erro', 'Por favor, digite uma mensagem antes de enviar.');
       return;
     }
 
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     // Animação visual do botão
     Animated.sequence([
       Animated.timing(buttonScaleAnim, {
-        toValue: 0.95,
+        toValue: 0.92,
         duration: 100,
         useNativeDriver: true,
       }),
-      Animated.timing(buttonScaleAnim, {
+      Animated.spring(buttonScaleAnim, {
         toValue: 1,
-        duration: 100,
+        friction: 3,
+        tension: 40,
         useNativeDriver: true,
       }),
     ]).start();
@@ -431,11 +436,56 @@ export default function RequestContactScreen() {
             </TouchableOpacity>
           </Animated.View>
 
+          <TouchableOpacity
+            style={styles.botaoAgendar}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              if (!user) {
+                Alert.alert('Aviso', 'Você precisa estar logado para agendar um serviço');
+                return;
+              }
+              router.push({
+                pathname: '/ClientBookingScreen',
+                params: {
+                  profissionalId: profissional.id,
+                  profissionalNome: profissional.nome,
+                },
+              });
+            }}
+          >
+            <Ionicons name="calendar-outline" size={18} color="#fff" />
+            <Text style={styles.botaoTextoAgendar}>Agendar Serviço</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.botaoDenunciar}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              if (!user) {
+                Alert.alert('Aviso', 'Você precisa estar logado para denunciar um profissional');
+                return;
+              }
+              router.push({
+                pathname: '/ReportProfessionalScreen',
+                params: {
+                  profissionalId: profissional.id,
+                  profissionalNome: profissional.nome,
+                },
+              });
+            }}
+          >
+            <Ionicons name="flag-outline" size={18} color="#dc3545" />
+            <Text style={styles.botaoTextoDenunciar}>Denunciar Profissional</Text>
+          </TouchableOpacity>
+
           <Text style={styles.ouTexto}>OU</Text>
 
           <TouchableOpacity
             style={styles.botaoSecundario}
-            onPress={() => router.push('/HomeScreen')}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push('/HomeScreen');
+            }}
           >
             <Text style={styles.botaoTextoSecundario}>Contratar Outro Profissional</Text>
           </TouchableOpacity>
@@ -585,15 +635,16 @@ const styles = StyleSheet.create({
   },
   inputContainer: {
     backgroundColor: '#fff',
-    borderRadius: 15,
-    borderWidth: 2,
-    shadowColor: '#000',
+    borderRadius: 18,
+    borderWidth: 2.5,
+    shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 2,
+      height: 3,
     },
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
   },
   input: {
     height: 120,
@@ -605,22 +656,70 @@ const styles = StyleSheet.create({
   botaoPrincipal: {
     backgroundColor: '#D97904',
     paddingVertical: 18,
-    borderRadius: 15,
+    borderRadius: 20,
     alignItems: 'center',
     marginBottom: 20,
     shadowColor: '#D97904',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 6,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
   },
   botaoTexto: {
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 16,
+  },
+  botaoAgendar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#28a745',
+    paddingVertical: 18,
+    borderRadius: 20,
+    marginBottom: 15,
+    gap: 8,
+    shadowColor: '#28a745',
+    shadowOffset: {
+      width: 0,
+      height: 6,
+    },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  botaoTextoAgendar: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  botaoDenunciar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+    borderWidth: 2.5,
+    borderColor: '#dc3545',
+    paddingVertical: 16,
+    borderRadius: 18,
+    marginBottom: 15,
+    gap: 8,
+    shadowColor: '#dc3545',
+    shadowOffset: {
+      width: 0,
+      height: 3,
+    },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  botaoTextoDenunciar: {
+    color: '#dc3545',
+    fontWeight: '600',
+    fontSize: 14,
   },
   ouTexto: {
     textAlign: 'center',
