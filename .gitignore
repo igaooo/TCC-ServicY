@@ -40,4 +40,8 @@ config/environment.ts
 # typescript
 *.tsbuildinfo
 
+# Documentação local (manter apenas README.md no repositório)
+*.md
+!README.md
+
 app-example
